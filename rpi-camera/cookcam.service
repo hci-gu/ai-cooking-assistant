@@ -1,0 +1,27 @@
+[Unit]
+Description=CookCam MJPEG camera stream (ustreamer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/cookcam/camera.env
+# Apply fixed camera controls (focus, exposure, ...) if configured. "-" = don't fail if it errors.
+# ($$ passes a literal $ through systemd so the shell expands it.)
+ExecStartPre=-/bin/sh -c '[ -n "$${CAMERA_CONTROLS}" ] && v4l2-ctl -d "$${CAMERA_DEVICE}" --set-ctrl="$${CAMERA_CONTROLS}" || true'
+ExecStart=/usr/bin/ustreamer \
+    --device=${CAMERA_DEVICE} \
+    --format=${CAMERA_FORMAT} \
+    --encoder=${CAMERA_ENCODER} \
+    --resolution=${CAMERA_RESOLUTION} \
+    --desired-fps=${CAMERA_FPS} \
+    --quality=${CAMERA_QUALITY} \
+    --host=0.0.0.0 \
+    --port=${STREAM_PORT} \
+    $USTREAMER_EXTRA_ARGS
+DynamicUser=yes
+SupplementaryGroups=video
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

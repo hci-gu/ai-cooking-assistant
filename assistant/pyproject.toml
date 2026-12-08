@@ -1,0 +1,63 @@
+[project]
+name = "cooking-assistant"
+version = "0.1.0"
+description = "Watches an overhead kitchen camera and follows along with a recipe"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "httpx>=0.27",
+    "numpy>=1.26",
+    "opencv-python>=4.10",
+    "pydantic>=2.8",
+    "pyyaml>=6.0",
+    "mcp>=1.10",
+]
+
+
+[project.scripts]
+cooking-assistant = "cooking_assistant.cli:main"
+
+[dependency-groups]
+# Model backends (torch etc.). Installed by default (see tool.uv below); skip with
+# `uv sync --no-group perception` for a light install without models.
+# Ultralytics (YOLOE) is AGPL-3.0; clip is its text-prompt tokenizer (from git, see sources).
+perception = [
+    "clip",
+    "ultralytics>=8.4.224",
+]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.7",
+]
+voice = [
+    "misaki[en]>=0.9.4",
+    "mlx-audio>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cooking_assistant"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.uv]
+default-groups = ["dev", "perception", "voice"]
+
+[tool.uv.sources]
+clip = { git = "https://github.com/ultralytics/CLIP.git" }

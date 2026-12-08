@@ -1,0 +1,67 @@
+title: Quick tomato pasta
+servings: 2
+
+ingredients:
+  - name: spaghetti
+    quantity: 200 g
+    aliases: [dry pasta, pasta]
+  - name: onion
+    quantity: 1
+    aliases: [chopped onion]
+  - name: garlic
+    quantity: 2 cloves
+    aliases: [garlic clove]
+  - name: canned tomatoes
+    quantity: 400 g
+    aliases: [tomato can, tomato sauce]
+  - name: olive oil
+    quantity: 2 tbsp
+    aliases: [oil bottle]
+  - name: salt
+    quantity: to taste
+  - name: basil
+    quantity: a handful
+    aliases: [basil leaves]
+
+tools: [cutting board, knife, pot, frying pan, wooden spoon, colander]
+
+steps:
+  - id: boil-water
+    instruction: Fill a large pot with water, salt it generously and bring it to a boil.
+    ingredients: [salt]
+    tools: [pot]
+    visual_cues: [pot placed on the stove, steam rising from pot]
+    duration_s: 480
+
+  - id: chop
+    instruction: Finely chop the onion and slice the garlic.
+    ingredients: [onion, garlic]
+    tools: [cutting board, knife]
+    visual_cues: [onion being cut on the cutting board, small pieces of onion and garlic on the board]
+
+  - id: saute
+    instruction: Heat the olive oil in a frying pan and fry the onion over medium heat until soft, about 5 minutes. Add the garlic for the last minute.
+    ingredients: [olive oil, onion, garlic]
+    tools: [frying pan, wooden spoon]
+    visual_cues: [chopped onion in the pan, onion turning translucent]
+    duration_s: 300
+
+  - id: tomatoes
+    instruction: Add the canned tomatoes, season with salt and simmer for 10 minutes.
+    ingredients: [canned tomatoes, salt]
+    tools: [frying pan]
+    visual_cues: [red sauce in the pan, bubbling sauce]
+    duration_s: 600
+
+  - id: cook-pasta
+    instruction: Cook the spaghetti in the boiling water according to the package (usually 9–11 minutes).
+    ingredients: [spaghetti]
+    tools: [pot]
+    visual_cues: [spaghetti going into the pot, spaghetti softening in the water]
+    duration_s: 600
+
+  - id: combine
+    instruction: Drain the pasta, add it to the sauce and toss. Top with torn basil.
+    ingredients: [spaghetti, basil]
+    tools: [colander, frying pan]
+    visual_cues: [pasta in the frying pan mixed with red sauce, green basil leaves on top]

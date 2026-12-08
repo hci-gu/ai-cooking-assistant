@@ -1,0 +1,4 @@
+{
+  "comment": "Work area (stove + counter + sink) for `cooking-assistant session`, normalized x0,y0,x1,y1. Camera-position specific.",
+  "crop": [0.44, 0.06, 0.82, 0.96]
+}

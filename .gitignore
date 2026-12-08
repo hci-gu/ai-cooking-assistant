@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Recordings / model weights
+recordings/
+analysis/
+sessions/
+*.mp4
+*.mjpeg
+models/
+*.pt
+*.safetensors
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Debug kit (re-created by debug-kit/fetch.py + make_printables.py)
+debug-kit/images/
+debug-kit/out/
+
+# Per-setup zone drawings (camera-specific). The work-area crop for the kitchen camera is
+# committed so `session` crops the same way on every machine.
+assistant/calibration/*
+!assistant/calibration/crop.json

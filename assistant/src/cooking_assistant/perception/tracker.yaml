@@ -1,0 +1,12 @@
+# ByteTrack tuned for open-vocabulary detections analysed at ~1 Hz.
+#
+# Why not Ultralytics' default (TrackTrack): it only starts tracks at score >= 0.7, and
+# open-vocabulary scores are typically 0.3-0.6, so no track ever starts.
+# Each analysis is one tracker step, so frame counts below are ~seconds at 1 Hz.
+tracker_type: bytetrack
+track_high_thresh: 0.25 # first-stage match threshold
+track_low_thresh: 0.1 # second-stage (low score) matches, keeps tracks through dips
+new_track_thresh: 0.25 # start a track at the same score we report detections at
+track_buffer: 30 # keep lost tracks ~30 s (ingredient hidden under a hand, pan lid, ...)
+match_thresh: 0.8 # association threshold (IoU cost); objects move little in a kitchen
+fuse_score: True

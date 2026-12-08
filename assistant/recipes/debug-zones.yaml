@@ -1,0 +1,122 @@
+# Debug recipe for the paper kit (debug-kit/out/debug-kit.pdf): ingredient cards are moved
+# between three printed zones. Simple enough that we know exactly what the right answer is
+# at every moment (`expect`), so we can test the perception → reasoning pipeline.
+#
+# Setup: PREP · COOK · DONE pages side by side, camera looking straight down, all cards off
+# to the side. There are two of every card; the spares stay off the zones as distractors.
+#
+# Ingredients are found by the ArUco marker on their card (marker: id), not by the object
+# detector: the detector misreads printed pictures (carrot → spoon, carrot → onion), and this
+# kit is for testing the steps after detection. Test detection itself with real food.
+# Zones: drawn in the visualizer, or found by the marker on each zone page (marker: id); the
+# labels in `detect` are only a fallback (YOLOE can't reliably find a printed pan).
+# done_when: what the scene looks like once the step is done (checked by kev/llm reasoners).
+# expect: the same, machine-checkable (checked by the rules reasoner: ground truth).
+# expected_s: how long moving the cards should take (the coach reminds after that);
+# duration_s: how long the result must be left alone (a timer: fry for 20 s).
+title: Paper stir-fry (debug)
+description: >
+  A made-up recipe played with paper ingredient cards. Ingredients move from the cutting
+  board (PREP) to the frying pan (COOK) to the plate (DONE).
+
+# marker ids must match debug-kit/sources.json (the printed cards).
+ingredients:
+  - name: carrot
+    quantity: 2
+    marker: 11
+  - name: red onion
+    quantity: 1
+    aliases: [onion]
+    marker: 13
+  - name: broccoli
+    quantity: 1
+    marker: 15
+  - name: green bell pepper
+    quantity: 1
+    aliases: [bell pepper, green pepper]
+    marker: 14
+  - name: tomato
+    quantity: 1
+    marker: 10
+  - name: lemon
+    quantity: 1
+    marker: 12
+
+zones:
+  - id: prep
+    name: PREP
+    marker: {id: 1}
+    detect: [wooden cutting board, cutting board]
+    description: the cutting board, where ingredients are prepared
+    spoken: on the cutting board
+  - id: cook
+    name: COOK
+    marker: {id: 2}
+    detect: [frying pan, pan]
+    description: the frying pan, where ingredients are cooked
+    spoken: in the frying pan
+  - id: done
+    name: DONE
+    marker: {id: 3}
+    detect: [empty plate, plate]
+    description: the plate, where the finished dish is served
+    spoken: on the plate
+
+steps:
+  - id: prep-roots
+    expected_s: 25
+    instruction: Put both carrots and the red onion on the cutting board.
+    ingredients: [carrot, red onion]
+    done_when: Two carrots and the red onion are on the cutting board (PREP).
+    expect:
+      - {item: carrot, zone: prep, count: 2}
+      - {item: red onion, zone: prep}
+
+  - id: fry-roots
+    expected_s: 15
+    instruction: Move the carrots and the red onion into the frying pan and fry them for 20 seconds.
+    ingredients: [carrot, red onion]
+    duration_s: 20
+    done_when: Two carrots and the red onion are in the frying pan (COOK).
+    expect:
+      - {item: carrot, zone: cook, count: 2}
+      - {item: red onion, zone: cook}
+
+  - id: prep-greens
+    expected_s: 20
+    instruction: Put the broccoli and the green bell pepper on the cutting board.
+    ingredients: [broccoli, green bell pepper]
+    done_when: The broccoli and the green bell pepper are on the cutting board (PREP).
+    expect:
+      - {item: broccoli, zone: prep}
+      - {item: green bell pepper, zone: prep}
+
+  - id: fry-greens
+    expected_s: 15
+    instruction: Add the broccoli and the green bell pepper to the frying pan, with the carrots and onion.
+    ingredients: [broccoli, green bell pepper]
+    duration_s: 20
+    done_when: The broccoli and the green bell pepper are in the frying pan (COOK).
+    expect:
+      - {item: broccoli, zone: cook}
+      - {item: green bell pepper, zone: cook}
+
+  - id: serve
+    expected_s: 20
+    instruction: Move everything from the frying pan onto the plate.
+    ingredients: [carrot, red onion, broccoli, green bell pepper]
+    done_when: Two carrots, the red onion, the broccoli and the green bell pepper are on the plate (DONE).
+    expect:
+      - {item: carrot, zone: done, count: 2}
+      - {item: red onion, zone: done}
+      - {item: broccoli, zone: done}
+      - {item: green bell pepper, zone: done}
+
+  - id: garnish
+    expected_s: 20
+    instruction: Finish the plate with one tomato and one lemon.
+    ingredients: [tomato, lemon]
+    done_when: A tomato and a lemon are on the plate (DONE).
+    expect:
+      - {item: tomato, zone: done}
+      - {item: lemon, zone: done}

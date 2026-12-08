@@ -1,0 +1,16 @@
+{
+  "_comment": "Images for the paper debug kit, all from Wikimedia Commons. size_cm = printed size of the longest side (roughly real life). segment = how to cut the object out of its photo: colourful (saturated object on a plain background; raise min_sat to drop shadows), low_saturation (grey/white object on a coloured background), grabcut; several methods are intersected. keep = drop parts smaller than this fraction of the largest. marker = ArUco id: on a zone page, printed in its top-left corner (4 cm, 1 cm from the edges); on an ingredient, printed on each of its cards (3.5 cm). Must match the recipe's markers. size_cm/segment are used for the picture on the card (and the simulator). Fetched by fetch.py, laid out by make_printables.py.",
+  "zones": [
+    {"id": "prep", "label": "PREP", "marker": 1, "title": "File:Wooden cutting board 2017.jpg", "segment": { "methods": [ "grabcut" ], "keep": 0.5 }},
+    {"id": "cook", "label": "COOK", "marker": 2, "title": "File:Frying Pan 2 2019-03-21.jpg", "segment": { "methods": [ "grabcut", "low_saturation" ], "max_sat": 70, "keep": 0.5 }},
+    {"id": "done", "label": "DONE", "marker": 3, "title": "File:Empty table setting plate fork knife (42585288225).jpg", "segment": { "methods": [ "low_saturation" ], "max_sat": 45, "keep": 0.5 }}
+  ],
+  "ingredients": [
+    {"id": "tomato", "marker": 10, "title": "File:Tomato (41282993051).jpg", "size_cm": 7.5, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 45 }},
+    {"id": "carrot", "marker": 11, "title": "File:Curved carrot 2017 A.jpg", "size_cm": 15, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 140 }},
+    {"id": "lemon", "marker": 12, "title": "File:Lemon with white background.jpg", "size_cm": 7.5, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 140 }},
+    {"id": "red onion", "marker": 13, "title": "File:Whole onion.jpg", "size_cm": 7.5, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 45 }},
+    {"id": "green bell pepper", "marker": 14, "title": "File:Green bell pepper 2017 A.jpg", "size_cm": 8, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 45 }},
+    {"id": "broccoli", "marker": 15, "title": "File:Broccolli 2.jpg", "size_cm": 9.5, "copies": 2, "segment": { "methods": [ "colourful" ], "min_sat": 45 }}
+  ]
+}
