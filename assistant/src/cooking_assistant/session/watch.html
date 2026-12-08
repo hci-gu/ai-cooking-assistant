@@ -24,6 +24,19 @@
            border-radius: 999px; background: #2a2f36; color: var(--text); }
   .timer.soon { background: #5a3d12; color: var(--accent); }
   .item.timer .kind, .item.set_timer .kind { color: #ff9f6b; }
+  .item.heard .kind { color: #ffd27a; }
+  .item.heard .text { color: #ffd27a; font-weight: 600; }
+  .item.quiet { padding: 3px 0; font-size: 12px; color: var(--dim); }
+  .item.quiet .meta, .item.quiet .text { font-size: 12px; }
+  .reason { color: var(--dim); font-style: italic; font-size: 12.5px; margin-top: 2px; }
+  #mic { font-size: 13px; padding: 5px 10px; border-radius: 999px; background: #2a2f36;
+         color: var(--dim); }
+  #mic.active, #mic.followup { background: #5a4410; color: var(--accent); }
+  #mic.error { background: #4a1f1a; color: #ff8a7a; }
+  #memory { margin: 0 0 14px; }
+  #memory pre { white-space: pre-wrap; margin: 0; padding: 10px; border-radius: 6px;
+                background: #15171a; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+                max-height: 38vh; overflow: auto; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: calc(100vh - 53px); }
   #feed { display: flex; flex-direction: column; align-items: center; justify-content: center;
           padding: 16px; min-height: 0; }
@@ -56,6 +69,7 @@
   <span class="tag" id="mode"></span>
   <span class="tag" id="state"></span>
   <span id="timers"></span>
+  <span id="mic">mic off</span>
 </header>
 <main>
   <section id="feed">
@@ -63,7 +77,8 @@
     <p><span>▭</span> work area: what Claude sees by default (get_frame without full=True)</p>
   </section>
   <aside>
-    <h2>What Claude looked at, noted and said</h2>
+    <section id="memory"><h2>Claude's working memory</h2><pre id="statemd">–</pre></section>
+    <h2>What Claude saw, said and heard</h2>
     <div id="items"><p class="empty">Nothing yet. Claude only looks when asked or when it checks in.</p></div>
   </aside>
 </main>
@@ -77,17 +92,24 @@
   };
   const esc = (t) => t.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
-  let after = 0;
+  let after = 0, stateVersion = -1;
+  const QUIET = new Set(["check-in", "get_state", "get_notes", "session_status"]);
+  const LABELS = { note: "📝 note", say: "🔊 said", heard: "🗣 cook said", timer: "⏰ timer",
+    set_timer: "⏲ set timer", state: "🧠 memory", wake: "⚡ woke", "check-in": "· check-in" };
+  const MIC = { idle: "🎙 say “Hey Claude”", active: "🎙 listening…",
+    followup: "🎙 waiting for your answer", loading: "🎙 loading…", error: "🎙 mic error" };
   function render(item) {
     const div = document.createElement("div");
     div.className = "item fresh " + item.kind;
-    const label = item.kind === "note" ? "note" : item.kind === "say" ? "🔊 said" : item.kind + "()";
+    if (QUIET.has(item.kind)) div.classList.add("quiet");
+    const label = LABELS[item.kind] || item.kind + "()";
+    const src = item.image ? "/files/" + item.image : "";
+    const why = item.reason ? `<div class="reason">why: ${esc(item.reason)}</div>` : "";
     div.innerHTML =
       `<div class="meta"><span class="kind">${label}</span>` +
-      `<span>at ${item.at} · ${item.wall}</span></div>` +
-      `<div class="text">${esc(item.text)}</div>` +
-      (item.image ? `<a href="/activity/${item.id}.jpg" target="_blank">` +
-                    `<img src="/activity/${item.id}.jpg" alt=""></a>` : "");
+      `<span>at ${item.at} · ${item.clock}</span></div>` +
+      `<div class="text">${esc(item.text)}</div>` + why +
+      (src ? `<a href="${src}" target="_blank"><img src="${src}" alt=""></a>` : "");
     const list = $("items");
     list.querySelector(".empty")?.remove();
     list.prepend(div);
@@ -111,6 +133,14 @@
         `<span class="timer${t.remaining_s <= 30 ? " soon" : ""}">⏲ ${esc(t.label)} ${fmt(t.remaining_s)}</span>`
       ).join("");
       for (const item of items) { render(item); after = item.id; }
+      const l = status.listening;
+      $("mic").textContent = l ? MIC[l.state] || l.state : "mic off";
+      $("mic").className = l ? l.state : "";
+      $("mic").title = l ? (l.error || `last heard: ${l.last_heard || "–"} · ${l.mic_level_db} dB`) : "";
+      if (status.state_version !== stateVersion) {
+        stateVersion = status.state_version;
+        $("statemd").textContent = await (await fetch("/state")).text();
+      }
     } catch (e) {
       $("state").textContent = "· session server not reachable";
       $("state").className = "tag off";

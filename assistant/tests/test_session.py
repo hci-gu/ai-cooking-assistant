@@ -63,12 +63,62 @@ def test_replay_timeline_clock_and_lookback(clip):
     tl.stop()
 
 
-def test_session_notes_persist(clip, tmp_path):
+def test_session_journal_notes_and_images_persist(clip, tmp_path):
     tl = ReplayTimeline(clip, start_s=3.0)
     tl.start()
     s = Session(tl, tmp_path, crop=None)
     note = s.add_note("onions in")
     assert note["at"] == "0:03"
+    seen = s.log("get_frame", "frame at 0:03", jpeg=b"\xff\xd8fake")
+    assert (tmp_path / seen["image"]).read_bytes() == b"\xff\xd8fake"
     again = Session(tl, tmp_path, crop=None)  # e.g. server restarted
-    assert [n["text"] for n in again.notes] == ["onions in"]
+    assert again.notes_text() == "0:03  onions in"
+    assert [e["kind"] for e in again.journal] == ["note", "get_frame"]
+    tl.stop()
+
+
+def test_state_versions_and_timers(clip, tmp_path):
+    tl = ReplayTimeline(clip, start_s=2.0)
+    tl.start()
+    s = Session(tl, tmp_path, crop=None)
+    assert "## Dish" in s.state_text()  # template before the first update
+    s.update_state("## Dish\nbolognese\n", reason="cook told me")
+    s.timers.set("onions", 120)
+    entry = s.update_state("## Dish\nbolognese for 6\n", reason="portions")
+    assert entry["version"] == 2 and entry["reason"] == "portions"
+    assert (tmp_path / "state.md").read_text() == "## Dish\nbolognese for 6\n"
+    assert len(list((tmp_path / "state").glob("*.md"))) == 2
+    text = s.state_text()
+    assert "bolognese for 6" in text and "onions: 2:00 left" in text
+    tl.stop()
+
+
+def test_say_without_voice_and_heard_events(clip, tmp_path):
+    tl = ReplayTimeline(clip)
+    tl.start()
+    s = Session(tl, tmp_path, crop=None)
+    assert "no voice" in s.say("hello", reason="greeting")
+    s.heard("how long for the pasta?", mode="wake")
+    (event,) = s.events.take()
+    assert event["kind"] == "heard" and event["text"] == "how long for the pasta?"
+    kinds = [(e["kind"], e.get("reason") or e.get("mode")) for e in s.journal]
+    assert kinds == [("say", "greeting"), ("heard", "wake")]
+    tl.stop()
+
+
+def test_http_tell_wait_and_activity(clip, tmp_path):
+    from starlette.testclient import TestClient
+
+    from cooking_assistant.session.server import build_server
+
+    tl = ReplayTimeline(clip)
+    tl.start()
+    s = Session(tl, tmp_path, crop=None)
+    with TestClient(build_server(s).streamable_http_app()) as client:
+        assert client.post("/tell", json={"text": "is it done?"}).json()["ok"]
+        waited = client.get("/events/wait", params={"timeout": "5"}).json()
+        assert waited["events"][0]["text"] == "is it done?"
+        items = client.get("/activity").json()["items"]
+        assert [i["kind"] for i in items] == ["heard", "wake"]
+        assert "## Dish" in client.get("/state").text
     tl.stop()

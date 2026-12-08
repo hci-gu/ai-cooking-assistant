@@ -118,7 +118,13 @@ The Python models are in `assistant/src/cooking_assistant/events.py` and are mir
    with the browser's text-to-speech. Every line is written by a local LLM (Qwen3.5-9B in
    LM Studio) from the whole situation, with open "anything worth saying?" checks that see
    the camera; templates are the fallback. Next: real cooking runs; a faster model.
-6. **Evaluation harness.** Replay recorded clips with hand-labelled step timestamps and
+6. **Claude as the cook's helper** ✅ `cooking-assistant session` gives Claude (in Claude
+   Code) the camera, a local voice, kitchen timers and a working memory over MCP, and
+   listens for "Hey Claude" on the mic (local speech-to-text; no audio stored). Every session
+   leaves a journal and a `report` HTML for reviewing its decisions. See
+   [assistant/README.md](assistant/README.md#claude-as-the-cooking-assistant-session) and
+   [AGENTS.md](AGENTS.md).
+7. **Evaluation harness.** Replay recorded clips with hand-labelled step timestamps and
    score step accuracy and latency.
 
 ## Open questions

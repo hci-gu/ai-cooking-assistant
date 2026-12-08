@@ -19,6 +19,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,8 +57,33 @@ ENGINES: dict[str, Engine] = {
 DEFAULT_STYLE = "Warm, calm and friendly, like a helpful friend in the kitchen."
 
 
+@dataclass
+class _End:
+    """End-of-line marker in the audio queue."""
+
+    epoch: int
+    on_done: Callable[[], None] | None
+
+
 class Speaker:
-    def __init__(self, engine: str, voice: str | None = None, model: str | None = None) -> None:
+    """Queued text-to-speech playback.
+
+    `interrupt()` drops everything queued and cuts the current line within ~0.1 s (lines and
+    audio chunks are tagged with an *epoch*; interrupting bumps it and stale items are
+    skipped). `audible_until` tells the listener when the speakers go quiet, so it can ignore
+    the mic while we're talking (we'd hear ourselves).
+    """
+
+    #: Playback writes this much audio at a time, so an interrupt takes effect quickly.
+    SLICE_S = 0.1
+
+    def __init__(
+        self,
+        engine: str,
+        voice: str | None = None,
+        model: str | None = None,
+        device: str | int | None = None,
+    ) -> None:
         if engine not in ENGINES:
             raise ValueError(f"unknown voice engine {engine!r}; choose from {sorted(ENGINES)}")
         self.engine = engine
@@ -65,16 +91,20 @@ class Speaker:
         self.model_id = model or spec.model
         self.voice = voice or spec.voice
         self.hint = spec.hint
+        self.device = device
         self._model = None
         self.sample_rate = 24000
         self.ready = threading.Event()
         self._settled = threading.Event()  # loaded or failed
         self.error: str | None = None
-        self._texts: queue.Queue[tuple[str, str | None] | None] = queue.Queue()
-        self._audio: queue.Queue[np.ndarray | None] = queue.Queue(maxsize=8)
+        self._texts: queue.Queue = queue.Queue()
+        self._audio: queue.Queue = queue.Queue(maxsize=8)
+        self._epoch = 0
         self._busy = 0  # lines queued or playing
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
+        #: monotonic time until which audio we wrote is still coming out of the speakers
+        self.audible_until = 0.0
 
     # -- public ------------------------------------------------------------------------
 
@@ -85,17 +115,32 @@ class Speaker:
             t.start()
             self._threads.append(t)
 
-    def say(self, text: str, style: str | None = None) -> None:
+    def say(
+        self, text: str, style: str | None = None, on_done: Callable[[], None] | None = None
+    ) -> None:
+        """Queue a line. `on_done` runs once it has been played (not if interrupted)."""
         text = text.strip()
         if not text:
             return
         with self._lock:
             self._busy += 1
-        self._texts.put((text, style))
+            epoch = self._epoch
+        self._texts.put((epoch, text, style, on_done))
+
+    def interrupt(self) -> bool:
+        """Stop talking now and drop queued lines. True if anything was playing/queued."""
+        with self._lock:
+            was = self._busy > 0
+            self._epoch += 1
+        return was
 
     @property
     def speaking(self) -> bool:
         return self._busy > 0
+
+    def quiet_for(self, seconds: float) -> bool:
+        """Nothing queued or playing, and the speakers have been silent for `seconds`."""
+        return not self.speaking and time.monotonic() - self.audible_until >= seconds
 
     def stop(self) -> None:
         self._texts.put(None)
@@ -134,6 +179,9 @@ class Speaker:
         for r in results:
             yield np.asarray(r.audio, dtype=np.float32).reshape(-1)
 
+    def _stale(self, epoch: int) -> bool:
+        return epoch != self._epoch
+
     def _generate_loop(self) -> None:
         try:
             self._load()
@@ -143,16 +191,20 @@ class Speaker:
             log.exception("could not load voice %s", self.model_id)
         self._settled.set()
         while (item := self._texts.get()) is not None:
-            text, style = item
+            epoch, text, style, on_done = item
             try:
                 if self.error:
                     raise RuntimeError(self.error)
-                for chunk in self._chunks(text, style):
-                    self._audio.put(chunk)
+                if not self._stale(epoch):
+                    for chunk in self._chunks(text, style):
+                        if self._stale(epoch):
+                            break
+                        self._audio.put((epoch, chunk))
             except Exception:
                 log.exception("speech failed for %r", text)
-            self._audio.put(np.zeros(int(0.25 * self.sample_rate), np.float32))  # pause
-            self._audio.put(None)  # end of line
+            pause = np.zeros(int(0.25 * self.sample_rate), np.float32)
+            self._audio.put((epoch, pause))
+            self._audio.put(_End(epoch, on_done))
         self._audio.put(None)
 
     def _play_loop(self) -> None:
@@ -161,16 +213,31 @@ class Speaker:
         self._settled.wait()
         stream = None
         if self.ready.is_set():
-            stream = sd.OutputStream(samplerate=self.sample_rate, channels=1, dtype="float32")
+            stream = sd.OutputStream(
+                samplerate=self.sample_rate, channels=1, dtype="float32", device=self.device
+            )
             stream.start()
+        step = int(self.SLICE_S * self.sample_rate)
         try:
-            while True:
-                chunk = self._audio.get()
-                if chunk is None:
+            while (item := self._audio.get()) is not None:
+                if isinstance(item, _End):
                     with self._lock:
                         self._busy = max(0, self._busy - 1)
-                elif stream is not None:
-                    stream.write(np.clip(chunk, -1, 1).reshape(-1, 1))
+                    if item.on_done and not self._stale(item.epoch):
+                        try:
+                            item.on_done()
+                        except Exception:
+                            log.exception("on_done callback failed")
+                    continue
+                epoch, chunk = item
+                if stream is None:
+                    continue
+                chunk = np.clip(chunk, -1, 1).reshape(-1, 1)
+                for i in range(0, len(chunk), step):
+                    if self._stale(epoch):
+                        break
+                    stream.write(chunk[i : i + step])
+                    self.audible_until = time.monotonic() + (stream.latency or 0.1) + 0.1
         finally:
             if stream is not None:
                 stream.stop()

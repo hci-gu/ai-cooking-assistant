@@ -41,8 +41,9 @@ uv run cooking-assistant fake-camera --source 0    # laptop webcam
 
 ## Claude as the cooking assistant (`session`)
 
-In this mode Claude does the watching and talking, in the Claude Code CLI. No models run
-locally. `cooking-assistant session` owns the camera and gives Claude frame tools over MCP.
+In this mode Claude does the watching and talking, in the Claude Code CLI. Only small
+voice models run locally (text-to-speech, and speech-to-text for "Hey Claude").
+`cooking-assistant session` owns the camera, speakers and mic and gives Claude tools over MCP.
 The repo's [`.mcp.json`](../.mcp.json) registers it as `cookcam` at
 `http://127.0.0.1:8790/mcp`.
 
@@ -59,17 +60,19 @@ Start the session first, then Claude Code in the repo root. If Claude Code is al
 running, use `/mcp` to reconnect. Claude Code asks once to approve the project's MCP server.
 
 **Watch page:** http://127.0.0.1:8790/ shows the feed as the session clock plays it, at the
-replay speed. The work area (Claude's default view) is outlined. Next to it is a running
-list of what Claude did: each `get_frame` / `get_frames` with the exact image it received,
-and its notes.
+replay speed. The work area (Claude's default view) is outlined. Next to it are Claude's
+working memory (`state.md`), whether the mic is listening, and a running list of what
+happened: each `get_frame` / `get_frames` with the exact image Claude received, what it said
+(and why), what the cook said, timers, and wake-ups.
 
 | Tool | Returns |
 | --- | --- |
 | `get_frame(at="now", full=False)` | One frame, cropped to the work area (~400 tokens) or the full room |
 | `get_frames(start, end="now", count=6)` | Evenly spaced frames as **one** labelled contact sheet (~1000 tokens for 6) |
-| `session_status()` | Clock, source health, recording, number of notes. Text only |
-| `say(text, style="")` | Speaks through the Mac's speakers with a local TTS model; returns immediately |
-| `set_timer(label, duration, reminder)` / `list_timers()` / `cancel_timer(timer)` | Kitchen timers on the session clock. When one rings, the server says it out loud and queues a wake-up event with the reminder |
+| `session_status()` | Clock, source health, recording, voice, mic, timers. Text only |
+| `get_state()` / `update_state(markdown, reason)` | Claude's working memory: dish, steps, what's on the heat, next, watch-outs, what the cook said. Every version is kept |
+| `say(text, style="", reason="")` | Speaks through the speakers with a local TTS model; returns immediately. A line ending in "?" lets the cook answer without "Hey Claude" |
+| `set_timer(label, duration, reminder, reason)` / `list_timers()` / `cancel_timer(timer)` | Kitchen timers on the session clock. When one rings, the server says it out loud and queues a wake-up event with the reminder |
 | `add_note(text)` / `get_notes()` | Timestamped log of what happened. Survives context compaction and server restarts |
 
 - **Times:** `"now"`, relative `"-90"` / `"-1:30"`, or absolute session time `"12:34"`.
@@ -78,16 +81,32 @@ and its notes.
   time), `qwen3` (instruction-styled, ~2×) or `orpheus` (emotion tags, ~1.1×), or `none`.
   Pick another speaker with `--voice`. The model loads in the background at startup (first run
   downloads it). See `session/voice.py`.
-- **Waking Claude:** `cooking-assistant wait --timeout 3m` blocks until a timer rings or the
-  timeout (session time) runs out, then prints what happened. Claude keeps one running in
+- **"Hey Claude":** the mic is always on (`--no-listen` to turn it off, `--mic` to pick
+  one; `cooking-assistant mics` lists devices, and `--audio-out` picks the speaker). Silero
+  VAD cuts speech into sentences and Parakeet (`--stt-model`, ~50 ms a sentence on an M1
+  Max) transcribes each one on this machine. Only sentences starting with "Hey Claude" are
+  kept: they become a "cook said" event for Claude and a journal entry. Everything else is
+  dropped, and **no audio is ever written to disk**. A bare "Hey Claude" gets a spoken "Yes?"
+  and the next sentence is the request. After Claude asks something, the next ~8 s need no
+  wake phrase. "Hey Claude, stop" cuts Claude off mid-sentence. See `session/listener.py`.
+  Without a mic: `cooking-assistant tell "how long does the pasta need?"`.
+- **Waking Claude:** `cooking-assistant wait --timeout 3m` blocks until a timer rings, the
+  cook speaks, or the timeout (session time) runs out, then prints what happened. Claude keeps one running in
   the background between check-ins (see [`AGENTS.md`](../AGENTS.md)).
 - **Work-area crop:** set by `--crop x0,y0,x1,y1` (normalized), otherwise read from
   `calibration/crop.json` (camera-specific, git-ignored). Use `--crop none` for full frames.
 - **For humans and scripts:** `GET /status`, `GET /frame.jpg?at=-1:00&full=1`,
-  `GET /stream.mjpg` and `GET /activity`.
-- **Files:** each session writes `sessions/<stamp>-<live|replay>/` (`session.json`,
-  `notes.jsonl`, and for live sessions `video.mp4` + `video.json` + `frames/`). A live
-  `video.mp4` can be replayed later as a debug session.
+  `GET /stream.mjpg`, `GET /activity`, `GET /state` and `POST /tell`.
+- **Files:** each session writes `sessions/<stamp>-<live|replay>/`:
+  `journal.jsonl` (everything Claude looked at, said, set and decided, with its `reason`s,
+  plus what the cook said and every wake-up), `images/` (each image Claude was given),
+  `state.md` + `state/` (every version of its working memory), `session.json`, and for live
+  sessions `video.mp4` + `video.json` + `frames/`. A live `video.mp4` can be replayed later
+  as a debug session.
+- **Looking back:** `cooking-assistant report sessions/<folder> --open` writes
+  `report.html`: one timeline with what Claude saw, said and heard and why, a thumbnail of
+  the room at each moment, the memory versions, and Claude Code's own replies and tool
+  calls (found in `~/.claude/projects` by time, or `--claude-transcript`).
 - **Stopping:** Ctrl-C, kill or closing the terminal all finalize the recording.
 
 ## Object detection

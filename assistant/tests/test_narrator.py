@@ -75,8 +75,10 @@ def test_signal_is_phrased_by_the_llm_with_the_situation_in_the_prompt():
     prompt = llm.prompt()
     assert "Recipe: Paper stir-fry (debug)." in prompt
     # The unchanging recipe first (prompt cache), the live situation after it.
-    assert prompt.index("(Done when: Two carrots") < prompt.index("NOW") < prompt.index(
-        "Current step: 1"
+    assert (
+        prompt.index("(Done when: Two carrots")
+        < prompt.index("NOW")
+        < prompt.index("Current step: 1")
     )
     assert "- on the cutting board: nothing" in prompt
     assert "- elsewhere: 2 tomato" in prompt

@@ -92,9 +92,7 @@ def test_timer_blocks_the_next_move_warns_if_early_and_announces_the_end():
     assert next_step.message.startswith("Next, in 20 seconds: Move everything")
 
     # Plating the carrots right away: too early, they need 18 more seconds.
-    early = scene(
-        cook={"red onion": 1, "broccoli": 1, "green bell pepper": 1}, done={"carrot": 2}
-    )
+    early = scene(cook={"red onion": 1, "broccoli": 1, "green bell pepper": 1}, done={"carrot": 2})
     said = run(c, 4.5, 11, early, "serve")
     assert [f for _, f in said if f.kind == "warning"] == []  # could be carrying them across
     said = run(c, 11.5, 12, early, "serve")  # 7 s: it's a mistake

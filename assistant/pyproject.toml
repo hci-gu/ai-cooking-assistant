@@ -33,6 +33,7 @@ dev = [
     "ruff>=0.7",
 ]
 voice = [
+    "en-core-web-sm",
     "misaki[en]>=0.9.4",
     "mlx-audio>=0.6",
 ]
@@ -61,3 +62,4 @@ default-groups = ["dev", "perception", "voice"]
 
 [tool.uv.sources]
 clip = { git = "https://github.com/ultralytics/CLIP.git" }
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }

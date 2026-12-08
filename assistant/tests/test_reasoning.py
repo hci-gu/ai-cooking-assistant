@@ -353,8 +353,11 @@ def test_worker_session_start_resets_progress_and_the_coach_talks():
         raise AssertionError(f"timed out; events: {[t for t, _ in events]}")
 
     try:
-        roots = (item_at("carrot", "prep"), item_at("carrot", "prep", dx=20),
-                 item_at("red onion", "prep", dx=-20))
+        roots = (
+            item_at("carrot", "prep"),
+            item_at("carrot", "prep", dx=20),
+            item_at("red onion", "prep", dx=-20),
+        )
         for i in range(3):
             feed(*roots, frame_id=i)
         wait(lambda: worker.latest and worker.latest["current_step"] == "fry-roots")
@@ -367,8 +370,13 @@ def test_worker_session_start_resets_progress_and_the_coach_talks():
         assert said[0]["source"] == "template"  # the worker's default narrator: no LLM
         # Progress restarted from step 1, which the scene already satisfies: the coach
         # announces step 2 (step 1's "First: ..." is stale by then and isn't said).
-        wait(lambda: any(d["message"].startswith("Next: Move the carrots")
-                         for t, d in events if t == "feedback"))
+        wait(
+            lambda: any(
+                d["message"].startswith("Next: Move the carrots")
+                for t, d in events
+                if t == "feedback"
+            )
+        )
         sessions = [d for t, d in events if t == "session"]
         assert sessions[-1]["state"] == "cooking"
         assert sessions[-1]["current_step"] == "fry-roots"

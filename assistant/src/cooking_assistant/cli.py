@@ -227,10 +227,20 @@ def cmd_session(args: argparse.Namespace) -> None:
         timeline = ReplayTimeline(args.source, parse_seconds(args.start), args.speed)
     else:
         timeline = LiveTimeline(args.source, session_dir, record=not args.no_record)
-    (session_dir / "session.json").write_text(json.dumps({
-        "mode": timeline.mode, "source": args.source, "start": args.start, "speed": args.speed,
-        "crop": crop, "created": stamp,
-    }, indent=2) + "\n")
+    (session_dir / "session.json").write_text(
+        json.dumps(
+            {
+                "mode": timeline.mode,
+                "source": str(Path(args.source).resolve()) if replay else args.source,
+                "start": args.start,
+                "speed": args.speed,
+                "crop": crop,
+                "created": stamp,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
 
     # uvicorn handles SIGINT/SIGTERM during serving, then re-raises the signal once it has shut
     # down, which with the default SIGTERM handler kills the process before the recording is
@@ -248,20 +258,45 @@ def cmd_session(args: argparse.Namespace) -> None:
         if args.voice_engine != "none":
             from .session.voice import Speaker
 
-            speaker = Speaker(args.voice_engine, voice=args.voice, model=args.voice_model)
+            speaker = Speaker(
+                args.voice_engine,
+                voice=args.voice,
+                model=args.voice_model,
+                device=_audio_device(args.audio_out),
+            )
             speaker.start()  # loads in the background; `say` works once it's ready
         session = Session(timeline, session_dir, crop, speaker)
         session.start()  # timers
+        listener = None
+        if args.listen:
+            from .session.listener import Listener
+
+            listener = Listener(
+                on_heard=session.heard,
+                on_ack=lambda: session.say("Yes?", source="listener"),
+                on_stop=speaker.interrupt if speaker else (lambda: False),
+                is_quiet=speaker.quiet_for if speaker else (lambda s: True),
+                stt_model=args.stt_model,
+                device=_audio_device(args.mic),
+            )
+            session.listener = listener
+            listener.start()  # loads in the background
         mcp = build_server(session)
         what = (
             f"replaying {args.source} from {fmt_t(timeline.now())} at {args.speed:g}x"
-            if replay else f"live from {args.source}"
+            if replay
+            else f"live from {args.source}"
             + ("" if args.no_record else f", recording to {session_dir}/video.mp4")
         )
         print(f"cooking session: {what}")
         print(f"  work-area crop: {crop or 'none (full frame)'}")
-        print(f"  notes: {session_dir}/notes.jsonl")
+        print(f"  files: {session_dir}/  (journal.jsonl, state.md, images/)")
         print(f"  voice: {speaker.describe() if speaker else 'none'}")
+        print(
+            f"  mic:   {'listening for “Hey Claude” on ' + (args.mic or 'the default mic')}"
+            if listener
+            else "  mic:   off (--no-listen)"
+        )
         base = f"http://{args.host}:{args.port}"
         print(f"  watch: {base}/   (what Claude sees, as the session clock plays it)")
         print(f"  MCP:   {base}/mcp   (Ctrl-C to end the session)")
@@ -280,6 +315,55 @@ def cmd_session(args: argparse.Namespace) -> None:
     finally:
         timeline.stop()
         print(f"session ended at {fmt_t(timeline.now())}; files in {session_dir}")
+        print(f"review it:  cooking-assistant report {session_dir} --open")
+
+
+def _audio_device(spec: str | None) -> str | int | None:
+    """--mic / --audio-out: a device index, or part of its name ("USB", "Jabra")."""
+    if spec is None or spec == "":
+        return None
+    return int(spec) if spec.isdigit() else spec
+
+
+def cmd_mics(args: argparse.Namespace) -> None:
+    """List audio devices, for --mic and --audio-out."""
+    import sounddevice as sd
+
+    default_in, default_out = sd.default.device
+    for i, d in enumerate(sd.query_devices()):
+        kinds = []
+        if d["max_input_channels"]:
+            kinds.append("in" + (" (default)" if i == default_in else ""))
+        if d["max_output_channels"]:
+            kinds.append("out" + (" (default)" if i == default_out else ""))
+        print(f"{i:3d}  {d['name']:<40s} {', '.join(kinds):<28s} {d['default_samplerate']:.0f} Hz")
+    print("\nuse: cooking-assistant session --mic <index or part of the name> --audio-out ...")
+
+
+def cmd_tell(args: argparse.Namespace) -> None:
+    """Tell Claude something as if the cook had said it (testing without a mic)."""
+    import httpx
+
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    text = " ".join(args.text)
+    try:
+        r = httpx.post(f"{args.url.rstrip('/')}/tell", json={"text": text}, timeout=5)
+        r.raise_for_status()
+    except httpx.HTTPError as e:
+        sys.exit(f"session server not reachable at {args.url} ({e})")
+    print(f"told Claude at {r.json()['at']}: {text}")
+
+
+def cmd_report(args: argparse.Namespace) -> None:
+    """Write report.html for a finished (or running) session folder."""
+    from .session.report import write_report
+
+    out = write_report(Path(args.session_dir), claude_transcript=args.claude_transcript)
+    print(f"wrote {out}")
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(out.resolve().as_uri())
 
 
 def cmd_wait(args: argparse.Namespace) -> None:
@@ -309,6 +393,15 @@ def cmd_wait(args: argparse.Namespace) -> None:
             if e.get("reminder"):
                 line += f"\n   reminder: {e['reminder']}"
             print(line)
+        elif e["kind"] == "heard":
+            how = {
+                "wake": "said “Hey Claude, …”",
+                "after_wake": "answered your “Yes?”",
+                "followup": "answered your question (no wake word)",
+                "typed": "typed (cooking-assistant tell)",
+                "stop": "told you to STOP — you were cut off",
+            }.get(e.get("mode", ""), e.get("mode", ""))
+            print(f"🗣 COOK SAID at {e['at']} ({how}): {e['text']}")
         elif e["kind"] == "replay_ended":
             print(f"■ the replay reached the end of the recording ({e['at']})")
         else:
@@ -443,13 +536,15 @@ def main(argv: list[str] | None = None) -> None:
         help="cooking session for Claude Code: MCP frame tools on a live feed or a recording",
     )
     p.add_argument(
-        "--source", default=DEFAULT_SOURCE,
+        "--source",
+        default=DEFAULT_SOURCE,
         help=f"camera URL / webcam index (live, recorded) or an .mp4 (replay). {SOURCE_HELP}",
     )
     p.add_argument("--start", default="0", help="replay: start at this video time, e.g. 6:00")
     p.add_argument("--speed", type=float, default=1.0, help="replay: clock speed, e.g. 4")
     p.add_argument(
-        "--crop", default=None,
+        "--crop",
+        default=None,
         help="work area x0,y0,x1,y1 (normalized 0-1); 'none' for full frames."
         " Default: --crop-file if it exists",
     )
@@ -461,7 +556,20 @@ def main(argv: list[str] | None = None) -> None:
         default="kokoro",
         help="local TTS for the `say` tool (see session/voice.py); none = no voice",
     )
-    p.add_argument("--voice", default=None, help="speaker, e.g. af_heart / ryan / tara")
+    p.add_argument("--voice", default=None, help="speaker, e.g. bm_george / ryan / tara")
+    p.add_argument("--audio-out", default=None, help="output device (see `mics`); default: system")
+    p.add_argument(
+        "--listen",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="listen for 'Hey Claude' on the mic (default on; --no-listen to turn off)",
+    )
+    p.add_argument("--mic", default=None, help="input device index or name part (see `mics`)")
+    p.add_argument(
+        "--stt-model",
+        default="mlx-community/parakeet-tdt-0.6b-v3",
+        help="speech-to-text model (mlx-audio)",
+    )
     p.add_argument("--voice-model", default=None, help="override the engine's HF model id")
     p.add_argument("--sessions-dir", default="sessions")
     p.add_argument("--host", default="127.0.0.1")
@@ -476,6 +584,24 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--url", default="http://127.0.0.1:8790")
     p.set_defaults(func=cmd_wait)
+
+    p = sub.add_parser("tell", help="tell Claude something as if spoken (test without a mic)")
+    p.add_argument("text", nargs="+")
+    p.add_argument("--url", default="http://127.0.0.1:8790")
+    p.set_defaults(func=cmd_tell)
+
+    p = sub.add_parser("mics", help="list audio input/output devices")
+    p.set_defaults(func=cmd_mics)
+
+    p = sub.add_parser("report", help="write report.html for a session folder")
+    p.add_argument("session_dir")
+    p.add_argument(
+        "--claude-transcript",
+        default=None,
+        help="Claude Code transcript .jsonl to merge in (default: auto-detect by time)",
+    )
+    p.add_argument("--open", action="store_true", help="open it in the browser")
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("fake-camera", help="pretend to be the Pi: serve MJPEG at :8080/stream")
     p.add_argument(
