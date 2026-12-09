@@ -27,7 +27,18 @@ from .core import fmt_t
 log = logging.getLogger(__name__)
 
 #: Journal kinds worth a room thumbnail.
-KEY_KINDS = {"say", "heard", "timer", "set_timer", "note", "state", "wake", "cancel_timer"}
+KEY_KINDS = {
+    "say",
+    "heard",
+    "timer",
+    "set_timer",
+    "note",
+    "state",
+    "wake",
+    "cancel_timer",
+    "stove",
+    "set_stove",
+}
 #: Routine kinds shown as a single muted line.
 QUIET_KINDS = {"check-in", "get_state", "get_notes", "session_status"}
 ICONS = {
@@ -38,6 +49,8 @@ ICONS = {
     "timer": "⏰",
     "set_timer": "⏲",
     "cancel_timer": "✕",
+    "stove": "🔥",
+    "set_stove": "▭",
     "note": "📝",
     "state": "🧠",
     "wake": "⚡",
@@ -114,15 +127,23 @@ class _FrameSource:
         if self.cap is None and (session_dir / "frames").is_dir():
             self.frames = sorted((float(p.stem), p) for p in (session_dir / "frames").glob("*.jpg"))
 
-    def thumbnail(self, t: float, out: Path) -> str | None:
-        img = None
+    @property
+    def available(self) -> bool:
+        return self.cap is not None or bool(self.frames)
+
+    def read(self, t: float):
+        """The room at session time t (BGR image), or None."""
         if self.cap is not None:
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, int(round(t * self.fps)))
             ok, img = self.cap.read()
-            img = img if ok else None
-        elif self.frames:
+            return img if ok else None
+        if self.frames:
             _, path = min(self.frames, key=lambda f: abs(f[0] - t))
-            img = cv2.imread(str(path))
+            return cv2.imread(str(path))
+        return None
+
+    def thumbnail(self, t: float, out: Path) -> str | None:
+        img = self.read(t)
         if img is None:
             return None
         h, w = img.shape[:2]

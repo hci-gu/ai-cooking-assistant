@@ -7,7 +7,7 @@ plain HTTP routes:
 
     GET  /                    watch page: the feed as the session clock plays it, Claude's
                               working memory, and everything it looked at / said / heard
-    GET  /stream.mjpg         the feed (MJPEG) with the work area outlined
+    GET  /stream.mjpg         the feed (MJPEG) with the work area and stove area outlined
     GET  /activity?after=N    journal entries since id N + status (JSON)
     GET  /files/images/<f>    an image Claude was given
     GET  /state               Claude's working memory (markdown)
@@ -49,14 +49,19 @@ WATCH_HTML = (Path(__file__).parent / "watch.html").read_text()
 STREAM_FPS = 10
 
 INSTRUCTIONS = """\
-Camera, voice, timers and memory for a live cooking session. You are the cooking helper:
-the person cooks, you watch through these tools and talk to them out loud. See AGENTS.md
-for how to run the session (the background `cooking-assistant wait` loop, when to speak,
-typical cooking times).
+Camera, voice, timers and memory for a live cooking session. You are the cooking helper,
+and you lead: the cook doesn't know the recipe, so you tell them each step out loud when
+it's due, watch it get done and give the next one. See AGENTS.md for how to run the
+session (planning the recipe, leading each step, the background `cooking-assistant wait`
+loop, typical cooking times).
 
 Times: session time is seconds since the session started, written m:ss. Arguments that
 take a time accept "now", a relative "-90" or "-1:30" (that long ago), or an absolute
 session time "12:34". Frames are labelled with session time and wall-clock time.
+
+First, every session: get_frame(grid=True), read off where the hob is, and set_stove_area
+with it. The server then watches the hob and wakes your `wait` with a STOVE event when it
+looks different (pan on/off, food in/out), so you notice things starting without polling.
 
 Seeing (images cost tokens):
 - get_frame: one frame, cropped to the work area (stove + counter) unless full=True.
@@ -75,7 +80,8 @@ Talking: say speaks through the kitchen speakers. Short, one or two sentences. E
 with a question opens a few seconds where the cook can answer without "Hey Claude".
 
 Timers (set_timer / list_timers / cancel_timer) run on the session clock. When one rings the
-server announces it out loud and wakes you with your reminder.
+server announces it out loud and wakes you with your reminder. If you noticed food late,
+pass `started` (when it went in) so the timer counts from then.
 
 The cook talks to you by saying "Hey Claude ..." (the server already replied "Yes?" if they
 paused). It reaches you as a "cook said" event from `wait`. Answer with say.
@@ -89,12 +95,18 @@ def build_server(session: Session) -> MCPServer:
     # -- seeing --------------------------------------------------------------------------
 
     @mcp.tool(structured_output=False)
-    def get_frame(at: str = "now", full: bool = False) -> list:
+    def get_frame(at: str = "now", full: bool = False, grid: bool = False) -> list:
         """One camera frame. `at`: "now", "-90"/"-1:30" (ago) or a session time "12:34".
-        Cropped to the work area unless full=True (whole room)."""
+        Cropped to the work area unless full=True (whole room). grid=True: the whole room
+        with a 0.1 grid of normalized coordinates and the work/stove areas outlined, for
+        reading off a box for set_stove_area."""
         f = tl.frame_at(parse_when(at, tl.now()))
-        img = session.view(f, full, max_side=1024 if full else 768)
-        view = "full frame" if full or session.crop is None else "work area"
+        if grid:
+            img = session.areas_view(f, max_side=1024, grid=True)
+            view = "full frame with grid"
+        else:
+            img = session.view(f, full, max_side=1024 if full else 768)
+            view = "full frame" if full or session.crop is None else "work area"
         jpeg = images.to_jpeg(img)
         session.log("get_frame", f"frame at {fmt_t(f.t)} · {view}", jpeg, frame_t=round(f.t, 1))
         return [
@@ -123,6 +135,28 @@ def build_server(session: Session) -> MCPServer:
         return [
             f"{span} (every ~{fmt_t(step)}) · now is {fmt_t(now)}",
             Image(data=sheet, format="jpeg"),
+        ]
+
+    @mcp.tool(structured_output=False)
+    def set_stove_area(box: str, reason: str = "") -> list:
+        """Mark where the hob is, as normalized "x0,y0,x1,y1" of the whole frame (read it
+        off get_frame(grid=True)): all the burners and the pans on them, as little of the
+        counter and the cook as possible. Do this first in every session. From then on the
+        server watches that area and wakes your `wait` with a STOVE event when it looks
+        different (a pan on or off, food in or out). Returns a preview to check; call it
+        again to correct."""
+        try:
+            parsed = images.parse_box(box)
+        except ValueError as e:
+            raise ToolError(f"{e}; e.g. box='0.54,0.17,0.70,0.39'") from None
+        session.set_stove(parsed)
+        f = tl.frame_at(tl.now())
+        jpeg = images.to_jpeg(session.areas_view(f, max_side=768))
+        session.log("set_stove", f"stove area {box}", jpeg, reason=reason)
+        return [
+            f"stove area set to {box}; watching it for changes from {fmt_t(tl.now())}."
+            " Check the red box covers the burners and pans; if not, call again.",
+            Image(data=jpeg, format="jpeg"),
         ]
 
     # -- memory --------------------------------------------------------------------------
@@ -176,34 +210,54 @@ def build_server(session: Session) -> MCPServer:
     # -- timers --------------------------------------------------------------------------
 
     @mcp.tool()
-    def set_timer(label: str, duration: str, reminder: str = "", reason: str = "") -> str:
+    def set_timer(
+        label: str, duration: str, reminder: str = "", reason: str = "", started: str = ""
+    ) -> str:
         """Start a kitchen timer on the session clock, e.g. label="onions", duration="3:00"
         (also "90", "90s", "5m", "1m30s"). When it rings the server says "Your <label> timer
         is done" out loud and wakes you with an event carrying `reminder`: write there what
         to check or tell the cook then ("check colour; if soft and golden, garlic goes in").
         Setting a label that is already running replaces it (use that to extend/shorten).
-        `reason`: why this duration. Tell the cook you set it (say)."""
+        `started`: when the food actually went in, if that was before now (a session time
+        "7:25" or "-40"); the timer counts from then, so a late noticer doesn't overcook.
+        `reason`: why this duration. Tell the cook the time actually left (say)."""
         try:
             seconds = parse_duration(duration)
         except ValueError:
             raise ToolError(
                 f"can't read duration {duration!r}: use e.g. '2:00', '90', '90s', '5m', '1m30s'"
             ) from None
-        timer, replaced = session.timers.set(label, seconds, reminder)
+        now = tl.now()
+        started_t = parse_when(started, now) if started.strip() else None
+        if started_t is not None and started_t > now + 1:
+            raise ToolError(f"started {started!r} is in the future (now {fmt_t(now)})")
+        timer, replaced = session.timers.set(label, seconds, reminder, started_t=started_t)
         extra = (
-            f" (replaced the running one, {fmt_t(replaced.remaining(tl.now()))} left)"
+            f" (replaced the running one, {fmt_t(replaced.remaining(now))} left)"
             if replaced
             else ""
         )
+        backdated = timer.started_t < now - 1
+        if backdated:
+            extra += f", counting from {fmt_t(timer.started_t)}"
         session.log(
             "set_timer",
             f"⏲ {timer.label} {fmt_t(seconds)}{extra}",
             reason=reason,
             reminder=reminder,
+            timer_id=timer.id,
+            label=timer.label,
+            duration_s=round(seconds, 1),
+            started_t=round(timer.started_t, 1),
+            due_t=round(timer.due_t, 1),
         )
+        left = timer.remaining(now)
         return (
-            f"timer #{timer.id} '{timer.label}' set for {fmt_t(seconds)}; rings at session time "
-            f"{fmt_t(timer.due_t)} (now {fmt_t(tl.now())})"
+            f"timer #{timer.id} '{timer.label}' set for {fmt_t(seconds)}"
+            + (f" from {fmt_t(timer.started_t)}" if backdated else "")
+            + f"; rings at session time {fmt_t(timer.due_t)}, {fmt_t(left)} from now"
+            f" (now {fmt_t(now)})"
+            + (" — already due, it rings now" if left <= 0 else "")
             + (f"; replaced the previous '{timer.label}' timer" if replaced else "")
         )
 
@@ -226,7 +280,13 @@ def build_server(session: Session) -> MCPServer:
         cancelled = session.timers.cancel(timer)
         if cancelled is None:
             raise ToolError(f"no running timer {timer!r}; see list_timers")
-        session.log("cancel_timer", f"✕ {cancelled.label}", reason=reason)
+        session.log(
+            "cancel_timer",
+            f"✕ {cancelled.label}",
+            reason=reason,
+            timer_id=cancelled.id,
+            label=cancelled.label,
+        )
         return f"cancelled '{cancelled.label}' ({fmt_t(cancelled.remaining(tl.now()))} was left)"
 
     # -- status --------------------------------------------------------------------------
@@ -241,6 +301,7 @@ def build_server(session: Session) -> MCPServer:
         status["voice"] = session.speaker.describe() if session.speaker else "none"
         status["listening"] = session.listener.status() if session.listener else None
         status["timers"] = session.timers.as_dicts(tl.now())
+        status["stove_area"] = list(session.stove) if session.stove else None
         status["session_dir"] = str(session.dir)
         return status
 
@@ -273,8 +334,14 @@ def build_server(session: Session) -> MCPServer:
             session.log("wake", "woke: " + ", ".join(_describe(e) for e in events))
         else:
             session.log("check-in", f"check-in after {fmt_t(timeout)} (no events)")
+        status = status_dict()
         return JSONResponse(
-            {"now": fmt_t(tl.now()), "events": events, "timers": status_dict()["timers"]}
+            {
+                "now": status["now"],
+                "events": events,
+                "timers": status["timers"],
+                "stove_area": status["stove_area"],
+            }
         )
 
     @mcp.custom_route("/tell", methods=["POST"])
@@ -347,4 +414,6 @@ def _describe(event: dict) -> str:
         return f"timer '{event['label']}' rang"
     if event["kind"] == "heard":
         return f"cook said {event['text']!r}"
+    if event["kind"] == "stove":
+        return f"the hob changed at {event['at']}"
     return event["kind"]

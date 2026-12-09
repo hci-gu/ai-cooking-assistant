@@ -1,0 +1,208 @@
+# Vegetable and halloumi stir-fry with rice, for 4.
+#
+# Written as a full test of the cooking session: about 35 minutes, with the rice in a rice
+# cooker and fast, burnable steps in the wok on the hob. The `# test:` comments say what
+# each step exercises in the assistant, so a replay can be checked against them.
+#
+# Order: rice on first (the cooker runs and keeps warm while everything else happens), prep
+# while it cooks, then the wok: cashews, halloumi, veg, aromatics, sauce. The rice timer rings
+# while the wok is busy (around the cashews or the first halloumi batch), on purpose. For 4
+# the wok is near its limit: the halloumi goes in two batches, and the veg must be spread
+# out or it steams instead of frying.
+#
+# Vegetarian: check the halloumi says vegetarian (most use microbial rennet, some don't).
+# No beans or lentils; the soy sauce is soy, swap in coconut aminos if that's out too.
+
+title: Vegetable and halloumi stir-fry with rice
+description: >-
+  Jasmine rice cooked in a rice cooker while halloumi is fried crispy in a hot wok, then broccoli
+  and pepper stir-fried with garlic, ginger and spring onion, tossed in a sticky soy and
+  honey sauce with the halloumi and toasted cashews.
+servings: 4
+
+ingredients:
+  - name: jasmine rice
+    quantity: 300 g
+    aliases: [rice, dry rice, basmati rice]
+  - name: halloumi
+    quantity: 2 blocks (450-500 g)
+    aliases: [halloumi cheese, cheese cubes, white cheese block]
+  - name: broccoli
+    quantity: 2 small heads (about 500 g)
+    aliases: [broccoli florets]
+  - name: red pepper
+    quantity: 2
+    aliases: [bell pepper, pepper strips]
+  - name: spring onions
+    quantity: 6
+    aliases: [scallions, green onions]
+  - name: garlic
+    quantity: 5 cloves
+    aliases: [garlic clove, chopped garlic]
+  - name: ginger
+    quantity: 5 cm piece
+    aliases: [fresh ginger, ginger root, grated ginger]
+  - name: cashews
+    quantity: 100 g
+    aliases: [cashew nuts, nuts]
+  - name: soy sauce
+    quantity: 6 tbsp
+    aliases: [soy sauce bottle, coconut aminos]
+  - name: honey
+    quantity: 2 tbsp
+    aliases: [honey jar, maple syrup]
+  - name: rice vinegar
+    quantity: 2 tbsp
+    aliases: [vinegar bottle]
+  - name: sesame oil
+    quantity: 2 tsp
+    aliases: [toasted sesame oil]
+  - name: cornflour
+    quantity: 2 tsp
+    aliases: [cornstarch]
+  - name: chilli flakes
+    quantity: a good pinch (optional)
+    aliases: [chili flakes, red pepper flakes]
+  - name: neutral oil
+    quantity: 4 tbsp
+    aliases: [oil bottle, vegetable oil, rapeseed oil]
+  - name: salt
+    quantity: a pinch
+  - name: sesame seeds
+    quantity: 2 tsp (optional)
+    aliases: [toasted sesame seeds]
+
+tools:
+  - cutting board
+  - knife
+  - wok
+  - rice cooker
+  - sieve
+  - spatula
+  - small jug
+  - bowls
+  - plate
+  - kitchen paper
+  - fork
+
+steps:
+  - id: rinse-rice
+    instruction: Rinse the rice in a sieve under cold water, rubbing it with your fingers, until the water runs nearly clear.
+    ingredients: [jasmine rice]
+    tools: [sieve]
+    visual_cues: [rice in a sieve at the sink, cloudy water running off]
+    expected_s: 90
+    done_when: the rinsed rice is draining in the sieve
+
+  - id: rice-on
+    # test: a long timer set from when the cooker was switched on (backdated if noticed late),
+    # running through everything else; it should ring while the wok is busy (cashews or halloumi)
+    instruction: Put the rinsed rice in the rice cooker with 360 ml cold water (or up to the cooker's line for 300 g) and a pinch of salt. Give it a stir, put the lid on and press cook.
+    ingredients: [jasmine rice, salt]
+    tools: [rice cooker]
+    visual_cues: [rice cooker on the counter, lid closed, cook light on]
+    duration_s: 1500
+    done_when: the cooker clicks over to keep warm
+
+  - id: prep-veg
+    # test: a quiet stretch of chopping with only a covered pot on the hob (long waits)
+    instruction: While the rice cooks, cut the broccoli into small bite-sized florets and the pepper into thin strips. Slice the spring onions, keeping the white and green parts apart. Finely chop the garlic and grate the ginger, and put them in a small bowl with the spring onion whites.
+    ingredients: [broccoli, red pepper, spring onions, garlic, ginger]
+    tools: [cutting board, knife, bowls]
+    visual_cues: [broccoli florets on the board, pepper strips, small bowl of garlic, ginger and spring onion]
+    expected_s: 720
+    done_when: broccoli, pepper and the aromatics bowl are all ready on the counter
+
+  - id: prep-halloumi
+    instruction: Cut the halloumi into 1.5 cm cubes and pat them dry with kitchen paper so they brown instead of steaming.
+    ingredients: [halloumi]
+    tools: [cutting board, knife, kitchen paper]
+    visual_cues: [halloumi block being cubed, cubes on kitchen paper]
+    expected_s: 180
+    done_when: dry halloumi cubes are ready on the board
+
+  - id: mix-sauce
+    instruction: In a small jug, stir together the soy sauce, honey, rice vinegar, sesame oil, chilli flakes, cornflour and 5 tablespoons of water until there are no lumps.
+    ingredients: [soy sauce, honey, rice vinegar, sesame oil, chilli flakes, cornflour]
+    tools: [small jug]
+    visual_cues: [bottles and jars by the jug, dark sauce in the jug]
+    expected_s: 90
+    done_when: the sauce is mixed in the jug
+
+  - id: toast-cashews
+    # test: a dry pan and a short check timer (nuts burn fast once they colour)
+    instruction: Heat the dry wok on medium and toast the cashews for 3 to 4 minutes, tossing often, until golden in spots. Tip them into a bowl straight away.
+    ingredients: [cashews]
+    tools: [wok, spatula, bowls]
+    visual_cues: [cashews in an empty wok, cashews turning golden, cashews tipped into a bowl]
+    duration_s: 210
+    done_when: the cashews are golden in spots and out of the wok
+
+  - id: brown-halloumi
+    # test: a step that can catch, done twice (a timer per batch, not one long one), with the
+    # rice timer ringing while the cook is busy here
+    instruction: Add 1 tablespoon of oil to the wok on medium-high. Fry the halloumi cubes in two batches so the wok isn't crowded. Lay half the cubes in one layer and leave them for 1 to 2 minutes until golden underneath, then toss and keep frying, turning every minute or so, until crispy on most sides. Move them to a plate, add a little more oil and do the second batch.
+    ingredients: [halloumi, neutral oil]
+    tools: [wok, spatula, plate]
+    visual_cues: [white cubes in one layer in the wok, golden crispy sides on the halloumi, halloumi moved to a plate, second batch going in]
+    duration_s: 480
+    done_when: all the halloumi is golden and crispy on most sides and on a plate
+
+  - id: rice-rest
+    # test: a second timer on the same cooker; asking before cancelling if the cook opens it early
+    instruction: When the cooker clicks over to keep warm, leave the lid closed and let the rice rest for at least 10 minutes. It stays hot on warm until the stir-fry is ready.
+    tools: [rice cooker]
+    visual_cues: [rice cooker on keep warm, lid still closed]
+    duration_s: 600
+    done_when: the rice has rested for 10 minutes on keep warm
+
+  - id: stir-fry-broccoli
+    instruction: Turn the wok up to high with the rest of the oil. Spread the broccoli out and stir-fry it for 3 minutes, then add 3 tablespoons of water and keep tossing for another 1 to 2 minutes so it steams.
+    ingredients: [broccoli, neutral oil]
+    tools: [wok, spatula]
+    visual_cues: [broccoli in the wok, steam burst when the water goes in, broccoli turning bright green]
+    duration_s: 270
+    done_when: the broccoli is bright green and just tender
+
+  - id: pepper-in
+    instruction: Add the pepper strips and stir-fry for 2 to 3 minutes more.
+    ingredients: [red pepper]
+    tools: [wok, spatula]
+    visual_cues: [red strips among the broccoli]
+    duration_s: 150
+    done_when: the pepper has softened a little at the edges but still has bite
+
+  - id: aromatics
+    # test: the shortest, most burnable step (a 30-45 s timer); also the classic
+    # "out of order" check if the garlic goes in first
+    instruction: Push the veg to the sides, add the garlic, ginger and spring onion whites to the middle and stir them for about 30 seconds until fragrant, then toss everything together.
+    ingredients: [garlic, ginger, spring onions]
+    tools: [wok, spatula]
+    visual_cues: [empty space in the middle of the wok, small pile of garlic and ginger, aromatics bowl emptied]
+    duration_s: 30
+    done_when: the garlic smells fragrant and is just turning pale gold, not brown
+
+  - id: sauce-in
+    # test: a practical tip worth saying unprompted (cornflour settles, stir the jug first)
+    instruction: Stir the sauce again (the cornflour sinks), pour it in and toss for 1 to 2 minutes until it bubbles, thickens and coats the veg.
+    ingredients: [soy sauce, cornflour]
+    tools: [small jug, wok, spatula]
+    visual_cues: [jug tipped over the wok, glossy dark sauce on the veg, bubbling]
+    duration_s: 90
+    done_when: the sauce is glossy and clings to the veg
+
+  - id: halloumi-back
+    instruction: Add the halloumi and cashews back, toss for 30 to 60 seconds just to coat and warm through, then turn the heat off.
+    ingredients: [halloumi, cashews]
+    tools: [wok, spatula]
+    visual_cues: [halloumi plate and cashew bowl emptied into the wok, everything coated in sauce]
+    duration_s: 45
+    done_when: everything is coated and the hob is off
+
+  - id: serve
+    # test: hob off at the end (the "check the hob is off" sign-off)
+    instruction: Fluff the rice with a fork and divide it between four bowls. Spoon the stir-fry on top and finish with the spring onion greens and sesame seeds.
+    ingredients: [jasmine rice, spring onions, sesame seeds]
+    tools: [fork, bowls, spatula]
+    visual_cues: [rice being fluffed, four bowls of rice with stir-fry on top, green spring onion on top]
+    done_when: four bowls are served and the hob is off

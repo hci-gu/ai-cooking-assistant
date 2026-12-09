@@ -11,6 +11,7 @@ context compaction and you can look back afterwards (`cooking-assistant report`)
       images/               every image Claude was given, named <id>-<m>m<ss>s-<kind>.jpg
       state.md              Claude's working memory: dish, steps, what's on the heat, next
       state/0001-8m20s.md   every version of state.md
+      stove.json            the stove area Claude marked (set_stove_area)
       video.mp4 (+ .json)   live sessions: the recording; frames/ for looking back
 """
 
@@ -22,16 +23,22 @@ import threading
 import time
 from pathlib import Path
 
-import cv2
 import numpy as np
 from mcp.server.mcpserver.exceptions import ToolError
 
 from . import images
+from .stove import StoveWatcher
 from .timeline import SessionFrame, Timeline
 from .timers import EventQueue, Timer, TimerBoard
 from .voice import Speaker
 
 log = logging.getLogger(__name__)
+
+#: How often (session seconds) the stove area is sampled for changes.
+STOVE_SAMPLE_S = 0.5
+#: Colours (BGR) of the work area and the stove area on the watch feed and previews.
+WORK_AREA_COLOR = (80, 200, 255)
+STOVE_COLOR = (60, 90, 255)
 
 STATE_TEMPLATE = """\
 ## Dish
@@ -131,11 +138,19 @@ class Session:
         self._replay_end_sent = False
         self._stop = threading.Event()
         self._ticker = threading.Thread(target=self._tick, name="Timers", daemon=True)
+        self.stove_path = self.dir / "stove.json"
+        self.stove: images.Box | None = None
+        self.stove_watcher: StoveWatcher | None = None
+        if self.stove_path.exists():  # e.g. the server restarted mid-session
+            self.stove = tuple(json.loads(self.stove_path.read_text())["box"])
+            self.stove_watcher = StoveWatcher(self.stove)
+        self._stove_thread = threading.Thread(target=self._watch_stove, name="Stove", daemon=True)
 
     # -- lifecycle -------------------------------------------------------------------------
 
     def start(self) -> None:
         self._ticker.start()
+        self._stove_thread.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -265,8 +280,70 @@ class Session:
             announced=announce,
         )
         self.log(
-            "timer", f"⏰ {timer.label} ({fmt_t(timer.duration_s)}) rang", reminder=timer.reminder
+            "timer",
+            f"⏰ {timer.label} ({fmt_t(timer.duration_s)}) rang",
+            reminder=timer.reminder,
+            timer_id=timer.id,
+            label=timer.label,
+            started_t=round(timer.started_t, 1),
+            due_t=round(timer.due_t, 1),
         )
+
+    # -- the stove ---------------------------------------------------------------------------
+
+    def set_stove(self, box: images.Box) -> None:
+        """Mark the stove area (normalized, full frame) and start watching it for changes."""
+        self.stove = box
+        self.stove_watcher = StoveWatcher(box)
+        self.stove_path.write_text(json.dumps({"box": list(box), "set_at": self.timeline.now()}))
+
+    def _watch_stove(self) -> None:
+        last_t = -1e9
+        # Poll often so a sped-up replay is still sampled every STOVE_SAMPLE_S session seconds.
+        while not self._stop.wait(0.05):
+            watcher = self.stove_watcher
+            now = self.timeline.now()
+            if watcher is None or now - last_t < STOVE_SAMPLE_S:
+                continue
+            if getattr(self.timeline, "ended", False):
+                continue
+            last_t = now
+            try:
+                f = self.timeline.frame_at(now)
+                change = watcher.feed(f.t, f.image)
+            except Exception:  # no frame yet, camera hiccup: try again next sample
+                log.debug("stove sample failed", exc_info=True)
+                continue
+            if change is not None and watcher is self.stove_watcher:
+                self._stove_changed(change, f)
+
+    def _stove_changed(self, change, f: SessionFrame) -> None:
+        at, since = fmt_t(change.t), fmt_t(change.since_t)
+        self.events.push_merged("stove", keep=("since",), at=at, since=since, change=change.change)
+        jpeg = images.to_jpeg(images.fit(self.stove_view(f), 480), quality=75)
+        pct = round(change.change * 100)
+        self.log("stove", f"the hob looks different from {since} ({pct}% of it)", jpeg)
+
+    def stove_view(self, f: SessionFrame, margin: float = 0.04) -> np.ndarray:
+        """The stove area with a little context, outlined."""
+        assert self.stove is not None
+        x0, y0, x1, y1 = self.stove
+        wide = (max(0, x0 - margin), max(0, y0 - margin), min(1, x1 + margin), min(1, y1 + margin))
+        img = images.crop(f.image, wide).copy()
+        ww, wh = wide[2] - wide[0], wide[3] - wide[1]
+        inner = ((x0 - wide[0]) / ww, (y0 - wide[1]) / wh, (x1 - wide[0]) / ww, (y1 - wide[1]) / wh)
+        return images.label(images.outline(img, inner, STOVE_COLOR), self.caption(f))
+
+    def areas_view(self, f: SessionFrame, max_side: int, grid: bool = False) -> np.ndarray:
+        """Whole frame with the work area and stove area outlined (optionally a grid)."""
+        img = images.fit(f.image, max_side).copy()
+        if grid:
+            img = images.grid(img)
+        if self.crop is not None:
+            images.outline(img, self.crop, WORK_AREA_COLOR, "work area")
+        if self.stove is not None:
+            images.outline(img, self.stove, STOVE_COLOR, "stove")
+        return images.label(img, self.caption(f))
 
     # -- frames ----------------------------------------------------------------------------
 
@@ -280,10 +357,4 @@ class Session:
     def stream_frame(self, max_side: int = 960) -> bytes:
         """The current frame, whole room, with the work area outlined and the clock."""
         f = self.timeline.frame_at(self.timeline.now())
-        img = images.fit(f.image, max_side).copy()
-        if self.crop is not None:
-            h, w = img.shape[:2]
-            x0, y0, x1, y1 = self.crop
-            p0, p1 = (int(x0 * w), int(y0 * h)), (int(x1 * w) - 1, int(y1 * h) - 1)
-            cv2.rectangle(img, p0, p1, (80, 200, 255), 2)
-        return images.to_jpeg(images.label(img, self.caption(f)), quality=75)
+        return images.to_jpeg(self.areas_view(f, max_side), quality=75)

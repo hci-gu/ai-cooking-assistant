@@ -52,6 +52,36 @@ def label(image: np.ndarray, text: str) -> np.ndarray:
     return out
 
 
+def grid(image: np.ndarray, step: float = 0.1) -> np.ndarray:
+    """Normalized-coordinate grid lines labelled .1 .2 ... (for reading off a box)."""
+    out = image.copy()
+    h, w = out.shape[:2]
+    for i in range(1, round(1 / step)):
+        f = i * step
+        x, y = round(f * w), round(f * h)
+        cv2.line(out, (x, 0), (x, h), (0, 230, 255), 1)
+        cv2.line(out, (0, y), (w, y), (0, 230, 255), 1)
+        for text, org in ((f"{f:.1f}"[1:], (x + 3, h - 6)), (f"{f:.1f}"[1:], (3, y - 4))):
+            cv2.putText(out, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(
+                out, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 230, 255), 1, cv2.LINE_AA
+            )
+    return out
+
+
+def outline(image: np.ndarray, box: Box, color: tuple[int, int, int], text: str = "") -> np.ndarray:
+    """Draw `box` (normalized) on `image` in place, with an optional label; returns it."""
+    h, w = image.shape[:2]
+    x0, y0, x1, y1 = box
+    p0, p1 = (int(x0 * w), int(y0 * h)), (int(x1 * w) - 1, int(y1 * h) - 1)
+    cv2.rectangle(image, p0, p1, color, 2)
+    if text:
+        org = (p0[0] + 4, p1[1] - 6)
+        cv2.putText(image, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(image, text, org, cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 1, cv2.LINE_AA)
+    return image
+
+
 def contact_sheet(tiles: list[np.ndarray], cols: int | None = None, gap: int = 4) -> np.ndarray:
     """Tiles (any sizes; resized to the first one's) in a grid, left to right, top to bottom."""
     if not tiles:

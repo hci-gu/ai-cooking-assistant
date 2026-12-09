@@ -315,7 +315,8 @@ def cmd_session(args: argparse.Namespace) -> None:
     finally:
         timeline.stop()
         print(f"session ended at {fmt_t(timeline.now())}; files in {session_dir}")
-        print(f"review it:  cooking-assistant report {session_dir} --open")
+        print(f"browse it:  cooking-assistant view {session_dir} --open")
+        print(f"or a report: cooking-assistant report {session_dir} --open")
 
 
 def _audio_device(spec: str | None) -> str | int | None:
@@ -366,10 +367,31 @@ def cmd_report(args: argparse.Namespace) -> None:
         webbrowser.open(out.resolve().as_uri())
 
 
+def cmd_view(args: argparse.Namespace) -> None:
+    """Serve a page to scroll through a session (or any session in a sessions/ folder)."""
+    from .session.viewer import serve
+
+    def ready(url: str) -> None:
+        print(f"session viewer at {url}  (Ctrl-C to stop)")
+        if args.open:
+            import webbrowser
+
+            webbrowser.open(url)
+
+    serve(
+        Path(args.session_dir),
+        host=args.host,
+        port=args.port,
+        transcript=not args.no_transcript,
+        on_ready=ready,
+    )
+
+
 def cmd_wait(args: argparse.Namespace) -> None:
-    """Block until the session has an event (a timer rang) or `--timeout` session seconds
-    pass, then print what happened and exit. Claude runs this in the background between
-    check-ins: when it exits, Claude is re-invoked with this output."""
+    """Block until the session has an event (a timer rang, the cook spoke, the hob changed)
+    or `--timeout` session seconds pass, then print what happened and exit. Claude runs this
+    in the background between check-ins: when it exits, Claude is re-invoked with this
+    output."""
     import httpx
 
     logging.getLogger("httpx").setLevel(logging.WARNING)  # this output is read by Claude
@@ -402,13 +424,26 @@ def cmd_wait(args: argparse.Namespace) -> None:
                 "stop": "told you to STOP — you were cut off",
             }.get(e.get("mode", ""), e.get("mode", ""))
             print(f"🗣 COOK SAID at {e['at']} ({how}): {e['text']}")
+        elif e["kind"] == "stove":
+            times = f" ({e['count']} changes)" if e.get("count", 1) > 1 else ""
+            print(
+                f"🔥 STOVE: the hob looks different at {e['at']} than at {e['since']}{times}."
+                " Look: did something go on or come off the heat?"
+            )
         elif e["kind"] == "replay_ended":
             print(f"■ the replay reached the end of the recording ({e['at']})")
         else:
             print(f"event: {e}")
     for t in data.get("timers", []):
         mins, secs = divmod(int(t["remaining_s"]), 60)
-        print(f"   still running: '{t['label']}' {mins}:{secs:02d} left")
+        line = f"   still running: '{t['label']}' {mins}:{secs:02d} left"
+        if t.get("reminder"):
+            line += f" (for: {t['reminder']})"
+        print(line)
+    if data.get("timers"):
+        print("   Still needed? If that food is done or off the heat, ask the cook to cancel.")
+    if "stove_area" in data and not data["stove_area"]:
+        print("⚠ no stove area set: not watching the hob. get_frame(grid=True), set_stove_area.")
 
 
 def cmd_analyze(args: argparse.Namespace) -> None:
@@ -577,7 +612,9 @@ def main(argv: list[str] | None = None) -> None:
     p.set_defaults(func=cmd_session)
 
     p = sub.add_parser(
-        "wait", help="(for Claude) block until a session event (timer) or a check-in timeout"
+        "wait",
+        help="(for Claude) block until a session event (timer, cook speaking, the hob"
+        " changing) or a check-in timeout",
     )
     p.add_argument(
         "--timeout", default="180", help="session seconds (or 3m, 2:30) before a plain check-in"
@@ -602,6 +639,21 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--open", action="store_true", help="open it in the browser")
     p.set_defaults(func=cmd_report)
+
+    p = sub.add_parser("view", help="browse a session: scrollable timeline in the browser")
+    p.add_argument(
+        "session_dir",
+        nargs="?",
+        default="sessions",
+        help="a session folder, or a folder of them (default: sessions/, newest first)",
+    )
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8791)
+    p.add_argument("--open", action="store_true", help="open it in the browser")
+    p.add_argument(
+        "--no-transcript", action="store_true", help="don't merge Claude Code's transcript"
+    )
+    p.set_defaults(func=cmd_view)
 
     p = sub.add_parser("fake-camera", help="pretend to be the Pi: serve MJPEG at :8080/stream")
     p.add_argument(

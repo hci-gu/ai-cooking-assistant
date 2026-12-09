@@ -1,0 +1,161 @@
+# Spaghetti bolognese, cooked as meal prep: 8 boxes of pasta with sauce.
+#
+# Written from what the cook actually did in recordings/20261207-191323.mp4. The "seen"
+# comments are session times in that recording, so you can check a step against the video.
+# Quantities and heat levels were NOT visible: every `# check` is a guess to fill in.
+#
+# Order as cooked: onions fried first and set aside, mince browned on its own, pasta cooked
+# in parallel and portioned into boxes, then the sauce finished and spooned on top.
+
+title: Spaghetti bolognese meal prep
+description: >-
+  Onions fried and set aside, mince browned with spices, crushed and fresh tomatoes,
+  simmered while the spaghetti cooks; pasta portioned into boxes, sauce on top.
+servings: 8 # check: 8 glass boxes seen at 27:00
+
+ingredients:
+  - name: onion
+    quantity: 2 # check
+    aliases: [chopped onion, yellow onion]
+  - name: garlic
+    quantity: 3 cloves # check: small bowl next to the onions, not clearly seen
+    aliases: [garlic clove]
+  - name: fresh tomatoes
+    quantity: 4 # check
+    aliases: [chopped tomatoes, tomato]
+  - name: crushed tomatoes
+    quantity: 500 g carton # check: carton seen at 18:05
+    aliases: [tomato carton, passata]
+  - name: minced beef
+    quantity: 1 kg # check
+    aliases: [mince, ground beef, minced meat]
+  - name: spaghetti
+    quantity: 800 g # check
+    aliases: [pasta, dry pasta]
+  - name: cooking oil
+    quantity: 2-3 tbsp
+    aliases: [oil bottle, olive oil]
+  - name: salt and pepper
+    quantity: to taste
+    aliases: [salt, pepper, grinder]
+  - name: spices
+    quantity: to taste # check: several spice jars at 13:30-15:10 (oregano? paprika?)
+    aliases: [spice jar, dried herbs]
+
+tools: [cutting board, knife, wok, large pot, bowls, spatula, colander, tongs, meal-prep boxes]
+
+steps:
+  - id: chop-onions
+    # seen: done before the recording starts
+    instruction: Chop the onions finely and put them in a bowl. Peel and chop the garlic.
+    ingredients: [onion, garlic]
+    tools: [cutting board, knife, bowls]
+    visual_cues: [onion being chopped on the board, bowl of chopped onion]
+    done_when: a bowl of chopped onion is on the counter
+
+  - id: chop-tomatoes
+    # seen: 1:00-5:30
+    instruction: Cut the fresh tomatoes into chunks and set them aside in a bowl; they go in at the very end.
+    ingredients: [fresh tomatoes]
+    tools: [cutting board, knife, bowls]
+    visual_cues: [tomatoes being cut on the board, bowl of red tomato chunks]
+    done_when: a bowl of chopped tomatoes is on the counter
+    expected_s: 270
+
+  - id: water-on
+    # seen: pot moved onto a back burner ~6:40, steaming by 8:00
+    instruction: Fill the large pot with water, put the lid on and bring it to the boil on a back burner.
+    tools: [large pot]
+    visual_cues: [large pot on the hob, steam from the pot]
+    duration_s: 600 # check: about 10 min to boil
+    done_when: the water is at a rolling boil
+
+  - id: fry-onions
+    # seen: oil in ~5:50, onions in 7:25, salt and pepper 8:00, tipped out 9:30
+    instruction: Heat a little oil in the wok on medium-high, add the onions (and garlic for the last minute), season with salt and pepper, and fry until soft and just turning golden.
+    ingredients: [cooking oil, onion, garlic, salt and pepper]
+    tools: [wok, spatula]
+    visual_cues: [chopped onion in the wok, onions turning translucent, steam from the wok]
+    duration_s: 150 # check: ~2 min seen; first check at 1:30
+    done_when: the onions are soft and translucent with a little golden colour
+
+  - id: onions-out
+    # seen: 9:30-9:45
+    instruction: Tip the onions back into their bowl and set them aside.
+    tools: [wok, bowls]
+    visual_cues: [wok tilted over a bowl, empty wok, bowl of fried onions]
+    done_when: the wok is empty and the fried onions are in a bowl
+
+  - id: brown-mince
+    # seen: more oil 10:05, mince in ~10:30, broken up and browned until ~18:00
+    instruction: Add a splash more oil, then the mince on high heat. Break it up and spread it out so it browns instead of steaming. Season with salt, pepper and the spices once it's broken up.
+    ingredients: [cooking oil, minced beef, salt and pepper, spices]
+    tools: [wok, spatula]
+    visual_cues: [pink block of mince in the wok, mince being broken up, mince turning brown, spice jars by the hob]
+    duration_s: 420 # check: browned for ~7 min; check at 3 min, then every 2
+    done_when: no pink left and the mince is browned in places
+
+  - id: pasta-in
+    # seen: spaghetti into the boiling water 11:50, drained ~21:45
+    instruction: Salt the boiling water and add the spaghetti. Stir in the first minute so it doesn't stick, then cook for the packet time minus a minute.
+    ingredients: [spaghetti, salt and pepper]
+    tools: [large pot, tongs]
+    visual_cues: [spaghetti going into the pot, spaghetti softening in the water]
+    duration_s: 540 # check: packet time minus 1 min
+    done_when: the spaghetti is just al dente
+
+  - id: crushed-tomatoes
+    # seen: carton poured in 18:05-18:40, seasoned again 19:15
+    instruction: Pour the crushed tomatoes over the mince, stir and season. Turn down to a gentle simmer.
+    ingredients: [crushed tomatoes, salt and pepper]
+    tools: [wok, spatula]
+    visual_cues: [tomato carton by the hob, red sauce in the wok, gentle bubbles]
+    done_when: the sauce is red and gently bubbling
+
+  - id: drain-pasta
+    # seen: pot off the hob ~21:45, put back on the counter by 23:40
+    instruction: Save a cup of the pasta water, then drain the spaghetti.
+    ingredients: [spaghetti]
+    tools: [colander, large pot]
+    visual_cues: [pot lifted off the hob, steam over the sink, drained spaghetti]
+    done_when: the spaghetti is drained and off the heat
+
+  - id: onions-back
+    # seen: the onion bowl was empty by ~23:00 (the moment it went in wasn't seen clearly)
+    instruction: Stir the fried onions back into the sauce.
+    ingredients: [onion]
+    tools: [wok, spatula]
+    visual_cues: [bowl of onions tipped into the wok]
+    done_when: the onion bowl is empty and the onions are mixed into the sauce
+
+  - id: simmer
+    # seen: simmering ~19:00-32:40
+    instruction: Let the sauce simmer gently, stirring now and then so it doesn't catch. Longer is better.
+    tools: [wok, spatula]
+    visual_cues: [thick red sauce in the wok, gentle bubbles]
+    duration_s: 900 # check: ~13 min seen; reminder to stir every 5 min
+    done_when: the sauce has thickened
+
+  - id: portion-pasta
+    # seen: boxes out 27:00, pasta portioned 27:20-30:00 while the sauce simmers
+    instruction: Set out the boxes and divide the spaghetti between them with tongs.
+    ingredients: [spaghetti]
+    tools: [meal-prep boxes, tongs]
+    visual_cues: [glass boxes on the counter, spaghetti being lifted into the boxes]
+    done_when: every box has an even portion of spaghetti
+
+  - id: fresh-tomatoes
+    # seen: bowl tipped into the wok 32:40
+    instruction: Stir in the fresh tomatoes and give them a couple of minutes, just long enough to warm through.
+    ingredients: [fresh tomatoes]
+    tools: [wok, spatula]
+    visual_cues: [bowl of tomato chunks tipped into the wok, chunks of tomato in the sauce]
+    duration_s: 120 # check
+    done_when: the tomato chunks are warm but still hold their shape
+
+  - id: sauce-on
+    # seen: from ~34:00, the end of the recording
+    instruction: Taste and season, then spoon the sauce over the pasta in each box. Let them cool before the lids go on.
+    tools: [meal-prep boxes, spatula]
+    visual_cues: [sauce being spooned into the boxes, boxes with pasta and red sauce]
+    done_when: every box has pasta and sauce

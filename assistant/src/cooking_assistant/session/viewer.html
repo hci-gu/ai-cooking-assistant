@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cooking session viewer</title>
+<style>
+  :root {
+    --bg: #15171a; --panel: #1b1e22; --line: #2a2e34; --text: #e6e6e3; --muted: #8b9096;
+    --faint: #5f646a; --said: #9cc2ff; --heard: #ffcf70; --timer: #ff9f6b; --memory: #7ad3a0;
+    --hob: #ff6b5b; --looked: #b9a4ff; --claude: #a9adb3;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--text); overflow: hidden;
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         display: grid; grid-template-rows: auto auto minmax(0, 1fr); }
+  code, pre, .mono { font-family: ui-monospace, Menlo, monospace; }
+
+  /* header */
+  header { padding: 12px 20px 8px; display: flex; flex-wrap: wrap; gap: 6px 18px;
+           align-items: baseline; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--line);
+           border-radius: 6px; padding: 3px 6px; font: inherit; }
+  .stats { color: var(--muted); font-size: 13px; }
+  .stats b { color: var(--text); font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-size: 12px;
+          color: var(--muted); cursor: pointer; user-select: none; background: none; font-family: inherit; }
+  .chip.on { color: var(--text); border-color: #4a5058; background: #24282d; }
+  .chip i { font-style: normal; display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+            margin-right: 5px; }
+
+  /* overview strip */
+  #overview { position: relative; padding: 6px 20px 4px 104px; border-bottom: 1px solid var(--line);
+              background: var(--panel); cursor: crosshair; user-select: none; }
+  .lane { position: relative; height: 14px; margin: 3px 0; }
+  .lane .name { position: absolute; left: -88px; width: 80px; text-align: right; font-size: 11px;
+                color: var(--muted); top: -1px; }
+  .lane.timers { height: auto; }
+  .tick { position: absolute; top: 2px; width: 3px; height: 10px; border-radius: 1px; margin-left: -1px; }
+  .bar { position: absolute; height: 12px; border-radius: 3px; background: var(--timer); opacity: .85;
+         font-size: 9.5px; line-height: 12px; color: #1a1208; padding: 0 4px; white-space: nowrap;
+         overflow: hidden; text-overflow: ellipsis; }
+  .bar.backdated { background: repeating-linear-gradient(135deg, #ff9f6b55 0 3px, transparent 3px 6px);
+                   border: 1px solid #ff9f6b88; padding: 0; }
+  .bar.overdue { background: #ff9f6b33; border: 1px dashed #ff9f6b99; padding: 0; }
+  .bar.cancelled { background: #8b9096; }
+  .bar.replaced { background: #c58a63; }
+  .axis { position: relative; height: 14px; font-size: 10px; color: var(--faint); }
+  .axis span { position: absolute; transform: translateX(-50%); }
+  #cursor { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; opacity: .7;
+            pointer-events: none; }
+  #cursor span { position: absolute; top: -1px; left: 4px; font: 600 10px ui-monospace, Menlo, monospace;
+                 background: #fff; color: #111; padding: 0 3px; border-radius: 2px; }
+
+  /* main */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; min-height: 0; }
+  #timeline { overflow-y: auto; padding: 10px 24px 40vh; scroll-behavior: auto; }
+  aside { overflow-y: auto; border-left: 1px solid var(--line); background: var(--panel);
+          padding: 12px 16px 30px; }
+
+  .group { border: 1px solid var(--line); border-radius: 10px; margin: 10px 0 14px;
+           background: #181a1e; }
+  .group.current { border-color: #4b525b; }
+  .ghead { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 12px;
+           border-bottom: 1px solid var(--line); background: #1d2024; border-radius: 10px 10px 0 0; }
+  .ghead .gt { font: 600 13px ui-monospace, Menlo, monospace; }
+  .ghead .trig { font-size: 13px; color: var(--muted); }
+  .ghead .trig.hob { color: var(--hob); } .ghead .trig.heard { color: var(--heard); }
+  .ghead .trig.timers { color: var(--timer); } .ghead .trig.said { color: var(--timer); }
+  .ghead .trig.claude { color: var(--text); }
+  .group.start .ghead { color: var(--muted); }
+  .gbody { padding: 2px 12px 6px; }
+
+  .row { display: grid; grid-template-columns: 48px 22px minmax(0, 1fr); gap: 6px; padding: 7px 0;
+         border-top: 1px solid #22262b; }
+  .row:first-child { border-top: none; }
+  .row .when { font: 11.5px ui-monospace, Menlo, monospace; color: var(--faint); padding-top: 2px; }
+  .row .icon { text-align: center; }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .why { color: #9aa0a6; font-style: italic; font-size: 12.5px; }
+  .row.said .text { color: var(--said); font-size: 15px; }
+  .row.said.announce .text { color: var(--timer); font-size: 13px; }
+  .row.heard .text { color: var(--heard); font-size: 15px; font-weight: 500; }
+  .row.timers .text { color: var(--timer); }
+  .row.memory .text { color: var(--memory); }
+  .row.hob .text { color: var(--hob); }
+  .row.looked .text { color: var(--looked); font-size: 13px; }
+  .row.claude .text { color: var(--claude); font-size: 13.5px; }
+  .row.claude.user .text { color: var(--text); }
+  .row.thinking .text { color: #8f8a7f; font-style: italic; font-size: 13px; }
+  .row.tools .text { font: 11.5px ui-monospace, Menlo, monospace; color: #7f858c; }
+  .row.routine { padding: 2px 0; font-size: 12px; color: var(--faint); }
+  .tag { font-size: 10.5px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px;
+         padding: 0 4px; margin-left: 6px; font-style: normal; }
+  .pics { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+  .pics img { max-height: 220px; max-width: 100%; border-radius: 5px; cursor: zoom-in;
+              border: 1px solid var(--line); display: block; }
+  .pics figure { margin: 0; } .pics figcaption { font-size: 10.5px; color: var(--faint); }
+  .diff { font: 12px/1.45 ui-monospace, Menlo, monospace; margin-top: 4px; }
+  .diff div { white-space: pre-wrap; padding: 0 6px; border-radius: 3px; }
+  .diff .add { color: #8fe0ad; background: #1f3a2a66; }
+  .diff .del { color: #e08f8f; background: #3a1f1f66; text-decoration: line-through; opacity: .8; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+
+  body.hide-said .said, body.hide-heard .heard, body.hide-looked .looked,
+  body.hide-timers .timers, body.hide-memory .memory, body.hide-hob .hob,
+  body.hide-claude .row.claude, body.hide-thinking .thinking, body.hide-tools .tools,
+  body.hide-routine .routine { display: none; }
+  .group.empty { display: none; }
+
+  /* side panel */
+  aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
+             margin: 16px 0 6px; font-weight: 600; }
+  aside h2:first-child { margin-top: 0; }
+  #clock { font: 600 26px ui-monospace, Menlo, monospace; }
+  #clock span { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 8px; }
+  #roomwrap { position: relative; background: #0e0f11; border-radius: 6px; min-height: 120px;
+              overflow: hidden; }
+  #room { width: 100%; display: block; cursor: zoom-in; transition: opacity .12s; }
+  #room.loading { opacity: .55; }
+  #roomnote { color: var(--faint); font-size: 12px; padding: 40px 10px; text-align: center; }
+  .tmr { margin: 6px 0 10px; }
+  .tmr .top { display: flex; justify-content: space-between; font-size: 13px; }
+  .tmr .top b { font-weight: 600; color: var(--timer); }
+  .tmr.done .top b { color: var(--muted); }
+  .tmr .left { font-family: ui-monospace, Menlo, monospace; }
+  .tmr .track { height: 6px; border-radius: 3px; background: #2b2f35; margin-top: 3px; overflow: hidden; }
+  .tmr .fill { height: 100%; background: var(--timer); }
+  .tmr .rem { font-size: 11.5px; color: var(--muted); font-style: italic; }
+  .none { color: var(--faint); font-size: 12.5px; }
+  #memory { font-size: 13px; }
+  #memory h4 { margin: 10px 0 2px; font-size: 12px; color: var(--muted); text-transform: uppercase;
+               letter-spacing: .05em; }
+  #memory p { margin: 1px 0; white-space: pre-wrap; }
+  #memory p.done { color: #7d8288; } #memory p.now { color: var(--memory); font-weight: 500; }
+  #memory p.changed { background: #1f3a2a88; border-radius: 3px; }
+  #memmeta { font-size: 11.5px; color: var(--faint); }
+  #lastsaid { color: var(--said); font-size: 13.5px; }
+
+  /* lightbox */
+  #lightbox { position: fixed; inset: 0; background: #000d; display: none; align-items: center;
+              justify-content: center; z-index: 10; flex-direction: column; gap: 8px; cursor: zoom-out; }
+  #lightbox.open { display: flex; }
+  #lightbox img { max-width: 94vw; max-height: 88vh; border-radius: 6px; }
+  #lightbox div { color: #ccc; font-size: 13px; }
+  .empty-state { color: var(--muted); padding: 40px; }
+  kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 3px;
+        padding: 0 4px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>🍝 Cooking session</h1>
+  <select id="picker" title="session"></select>
+  <span class="stats" id="stats"></span>
+  <span class="stats" style="margin-left:auto"><kbd>j</kbd>/<kbd>k</kbd> next/previous turn</span>
+  <div class="chips" id="chips"></div>
+</header>
+<div id="overview"><div id="cursor"><span>0:00</span></div></div>
+<main>
+  <section id="timeline"><div class="empty-state">Loading…</div></section>
+  <aside>
+    <h2>At</h2>
+    <div id="clock">0:00</div>
+    <h2>The room</h2>
+    <div id="roomwrap"><img id="room" alt=""><div id="roomnote" hidden></div></div>
+    <h2>Timers</h2>
+    <div id="timers"></div>
+    <h2>Last thing said</h2>
+    <div id="lastsaid" class="none"></div>
+    <h2>Working memory</h2>
+    <div id="memmeta"></div>
+    <div id="memory"></div>
+  </aside>
+</main>
+<div id="lightbox"><img alt=""><div></div></div>
+
+<script>
+const CATS = [
+  ["said", "Said", "var(--said)", true],
+  ["heard", "Heard", "var(--heard)", true],
+  ["looked", "Looked", "var(--looked)", true],
+  ["timers", "Timers", "var(--timer)", true],
+  ["memory", "Memory", "var(--memory)", true],
+  ["hob", "Hob", "var(--hob)", true],
+  ["claude", "Chat replies", "var(--claude)", true],
+  ["thinking", "Reasoning", "#8f8a7f", true],
+  ["tools", "Tool calls", "#7f858c", false],
+  ["routine", "Routine", "var(--faint)", false],
+];
+const ICONS = {
+  get_frame: "👁", get_frames: "🎞", say: "🔊", heard: "🗣", timer: "⏰", set_timer: "⏲",
+  cancel_timer: "✕", stove: "🔥", set_stove: "▭", note: "📝", state: "🧠", wake: "⚡",
+  "check-in": "·", event: "■", claude: "💬", thinking: "💭", tool: "🔧", user: "⌨",
+  get_state: "🧠", get_notes: "📝", session_status: "ℹ",
+};
+const OVERVIEW_LANES = [
+  ["hob", "Hob changed", e => e.kind === "stove", "var(--hob)"],
+  ["looked", "Looked", e => e.cat === "looked", "var(--looked)"],
+  ["said", "Said", e => e.kind === "say" && e.source !== "timer", "var(--said)"],
+  ["heard", "Cook spoke", e => e.kind === "heard", "var(--heard)"],
+  ["memory", "Memory", e => e.kind === "state", "var(--memory)"],
+];
+
+let S = null;            // the session model
+let rows = [];           // [{el, t, entry}] in timeline order
+let groupsEls = [];
+let curT = 0, curGroup = -1;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = t => { t = Math.max(0, Math.round(t)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + ":" + String(s).padStart(2, "0"); };
+const sessionName = () => new URLSearchParams(location.search).get("s");
+const fileUrl = p => `/files/${encodeURIComponent(S.name)}/${p.split("/").map(encodeURIComponent).join("/")}`;
+
+// -- loading -----------------------------------------------------------------------------------
+
+async function init() {
+  const sessions = await (await fetch("/api/sessions")).json();
+  const want = sessionName() || (sessions.find(s => s.default) || sessions[0] || {}).name;
+  $("#picker").innerHTML = sessions.map(s =>
+    `<option value="${esc(s.name)}" ${s.name === want ? "selected" : ""}>${esc(s.name)}</option>`).join("");
+  $("#picker").onchange = e => { location.search = "?s=" + encodeURIComponent(e.target.value); };
+  buildChips();
+  const r = await fetch("/api/session?s=" + encodeURIComponent(want));
+  if (!r.ok) { $("#timeline").innerHTML = `<div class="empty-state">${esc(await r.text())}</div>`; return; }
+  S = await r.json();
+  document.title = `Cooking session ${S.name}`;
+  renderStats(); renderOverview(); renderTimeline();
+  const t0 = parseFloat(new URLSearchParams(location.hash.slice(1)).get("t"));
+  if (!isNaN(t0)) jumpTo(t0); else onScroll();
+}
+
+function buildChips() {
+  const saved = JSON.parse(localStorage.getItem("viewer-hidden") || "null");
+  const hidden = new Set(saved || CATS.filter(c => !c[3]).map(c => c[0]));
+  $("#chips").innerHTML = CATS.map(([k, label, color]) =>
+    `<button class="chip ${hidden.has(k) ? "" : "on"}" data-k="${k}"><i style="background:${color}"></i>${label}</button>`).join("");
+  hidden.forEach(k => document.body.classList.add("hide-" + k));
+  $("#chips").onclick = e => {
+    const chip = e.target.closest(".chip"); if (!chip) return;
+    const k = chip.dataset.k, on = chip.classList.toggle("on");
+    document.body.classList.toggle("hide-" + k, !on);
+    if (on) hidden.delete(k); else hidden.add(k);
+    localStorage.setItem("viewer-hidden", JSON.stringify([...hidden]));
+    markEmptyGroups(); onScroll();
+  };
+}
+
+function renderStats() {
+  const m = S.meta, c = S.counts;
+  const src = m.source ? m.source.split("/").pop() : "camera";
+  $("#stats").innerHTML =
+    `<b>${esc(m.mode || "?")}</b> of <code>${esc(src)}</code>${m.speed && m.speed !== 1 ? ` at ${m.speed}×` : ""} · ` +
+    `<b>${fmt(S.duration)}</b> · looked <b>${c.looked}</b>× · said <b>${c.said}</b> · heard <b>${c.heard}</b> · ` +
+    `<b>${c.timers}</b> timers (${c.rang} rang, ${c.cancelled} cancelled) · <b>${c.memory}</b> memory updates · ` +
+    `woken <b>${c.woken}</b>× · ${S.transcript ? "Claude Code transcript merged" : "no Claude Code transcript"}`;
+}
+
+// -- overview strip ----------------------------------------------------------------------------
+
+const pct = t => `${(100 * t / Math.max(S.duration, 1)).toFixed(3)}%`;
+
+function renderOverview() {
+  const ov = $("#overview");
+  ov.querySelectorAll(".lane, .axis").forEach(n => n.remove());
+  // timers: greedy rows so bars don't overlap
+  const rowsEnd = [];
+  const bars = S.timers.map(tm => {
+    const from = Math.min(tm.start_t, tm.set_t), to = Math.max(tm.end_t, tm.due_t);
+    let r = rowsEnd.findIndex(end => end <= from - 2);
+    if (r < 0) { r = rowsEnd.length; rowsEnd.push(0); }
+    rowsEnd[r] = to;
+    const top = r * 15;
+    const tip = `${tm.label}: ${fmt(tm.duration_s)} from ${fmt(tm.start_t)} (set at ${fmt(tm.set_t)}), ${tm.end} at ${fmt(tm.end_t)}` +
+      (tm.reminder ? `\nreminder: ${tm.reminder}` : "");
+    let html = "";
+    if (tm.set_t - tm.start_t > 1)   // counted from before Claude noticed
+      html += `<div class="bar backdated" title="${esc(tip)}" style="top:${top}px;left:${pct(tm.start_t)};width:${pct(tm.set_t - tm.start_t)}"></div>`;
+    const solidFrom = Math.max(tm.set_t, tm.start_t);
+    html += `<div class="bar ${tm.end}" data-t="${tm.set_t}" title="${esc(tip)}" style="top:${top}px;left:${pct(solidFrom)};width:${pct(Math.max(tm.end_t - solidFrom, 1))}">` +
+      `${tm.end === "rang" ? "⏰ " : tm.end === "cancelled" ? "✕ " : ""}${esc(tm.label)}</div>`;
+    if (tm.end === "cancelled" && tm.due_t > tm.end_t)  // where it would have rung
+      html += `<div class="bar overdue" title="${esc(tip)}" style="top:${top}px;left:${pct(tm.end_t)};width:${pct(tm.due_t - tm.end_t)}"></div>`;
+    return html;
+  }).join("");
+  let html = `<div class="lane timers" style="height:${Math.max(rowsEnd.length, 1) * 15}px"><span class="name">Timers</span>${bars}</div>`;
+  for (const [, name, test, color] of OVERVIEW_LANES) {
+    const ticks = S.entries.filter(test).map(e =>
+      `<div class="tick" data-t="${e.t}" title="${esc(e.at + "  " + (e.text || "").slice(0, 140))}" style="left:${pct(e.t)};background:${color}"></div>`).join("");
+    html += `<div class="lane"><span class="name">${name}</span>${ticks}</div>`;
+  }
+  const step = [30, 60, 120, 300, 600, 900, 1800].find(s => S.duration / s <= 16) || 3600;
+  let axis = "";
+  for (let t = 0; t <= S.duration; t += step) axis += `<span style="left:${pct(t)}">${fmt(t)}</span>`;
+  html += `<div class="axis">${axis}</div>`;
+  $("#cursor").insertAdjacentHTML("beforebegin", html);
+
+  // click or drag to scrub
+  const tAt = ev => {
+    const lane = ov.querySelector(".axis").getBoundingClientRect();
+    return Math.max(0, Math.min(1, (ev.clientX - lane.left) / lane.width)) * S.duration;
+  };
+  let dragging = false;
+  ov.onmousedown = ev => { dragging = true; jumpTo(tAt(ev)); };
+  window.addEventListener("mousemove", ev => { if (dragging) jumpTo(tAt(ev)); });
+  window.addEventListener("mouseup", () => { dragging = false; });
+}
+
+function placeCursor(t) {
+  const axis = $("#overview .axis");
+  if (!axis) return;
+  const ov = $("#overview").getBoundingClientRect(), a = axis.getBoundingClientRect();
+  $("#cursor").style.left = `${a.left - ov.left + a.width * t / Math.max(S.duration, 1)}px`;
+  $("#cursor span").textContent = fmt(t);
+}
+
+// -- timeline ----------------------------------------------------------------------------------
+
+function triggerLabel(e) {
+  switch (e.kind) {
+    case "stove": return ["🔥 The hob changed", "hob"];
+    case "timer": return [`⏰ ${e.label ? `“${e.label}” timer rang` : e.text}`, "timers"];
+    case "heard": return [`🗣 The cook: “${e.text}”`, "heard"];
+    case "check-in": return ["· Check-in", ""];
+    case "wake": return [`⚡ ${e.text.replace(/^woke: /, "Woke: ")}`, ""];
+    case "user": return [`⌨ You: ${e.text.slice(0, 120)}`, "claude"];
+    case "event": return [`■ ${e.text}`, ""];
+    case "say": return [`🔊 ${e.text}`, "said"];
+    default: return [e.text, ""];
+  }
+}
+
+function rowHtml(e) {
+  const cls = [e.cat, e.kind, e.kind === "say" && e.source === "timer" ? "announce" : ""].join(" ");
+  let body = "";
+  let text = e.text || "";
+  if (e.kind === "thinking" || (e.cat === "claude" && text.length > 600)) {
+    body += `<details ${e.kind === "thinking" ? "" : "open"}><summary>${esc(text.slice(0, 140))}${text.length > 140 ? "…" : ""}</summary><div class="text">${esc(text)}</div></details>`;
+  } else {
+    let tag = "";
+    if (e.kind === "heard" && e.mode) tag = `<span class="tag">${esc(e.mode === "followup" ? "answered a question" : e.mode)}</span>`;
+    if (e.kind === "say" && e.source === "timer") tag = `<span class="tag">server</span>`;
+    if (e.kind === "say" && /\?\s*$/.test(text)) tag = `<span class="tag">asked</span>`;
+    if (e.kind === "state") text = `Working memory v${e.version}`;
+    body += `<div class="text">${esc(text)}${tag}</div>`;
+  }
+  if (e.reason) body += `<div class="why">why: ${esc(e.reason)}</div>`;
+  if (e.reminder) body += `<div class="why">reminder: ${esc(e.reminder)}</div>`;
+  if (e.diff && e.diff.length)
+    body += `<div class="diff">${e.diff.map(([op, line]) => `<div class="${op === "+" ? "add" : "del"}">${op} ${esc(line)}</div>`).join("")}</div>`;
+  if (e.image)
+    body += `<div class="pics"><figure><img loading="lazy" src="${fileUrl(e.image)}" data-cap="${esc(e.at + " · " + e.text)}">` +
+      `<figcaption>${e.kind === "stove" ? "the hob, as the server saw it" : e.kind === "set_stove" ? "stove area preview" : "what Claude saw"}</figcaption></figure></div>`;
+  return `<div class="row ${cls}" data-t="${e.t}"><div class="when">${esc(e.at)}</div>` +
+    `<div class="icon">${ICONS[e.kind] || "•"}</div><div>${body}</div></div>`;
+}
+
+function renderTimeline() {
+  const groups = [];
+  for (const e of S.entries) (groups[e.group] ||= []).push(e);
+  const html = groups.filter(Boolean).map((g, i) => {
+    const triggers = g.filter(e => e.trigger), actions = g.filter(e => !e.trigger);
+    const head = triggers.length
+      ? triggers.filter((e, j) => !(e.kind === "wake" && triggers.length > 1) && !(e.kind === "say" && triggers.some(x => x.kind === "timer")))
+          .map(e => { const [label, c] = triggerLabel(e); return `<span class="trig ${c}">${esc(label)}</span>`; }).join("")
+      : `<span class="trig">Start of the session</span>`;
+    // a trigger with a picture (the hob) shows it in the body
+    const trigRows = triggers.filter(e => e.image).map(rowHtml).join("");
+    return `<div class="group ${triggers.length ? "" : "start"}" data-t="${g[0].t}">` +
+      `<div class="ghead"><span class="gt">${esc(g[0].at)}</span>${head}</div>` +
+      `<div class="gbody">${trigRows}${actions.map(rowHtml).join("")}</div></div>`;
+  }).join("");
+  const tl = $("#timeline");
+  tl.innerHTML = html || `<div class="empty-state">This session has no journal entries yet.</div>`;
+  groupsEls = [...tl.querySelectorAll(".group")];
+  rows = [...tl.querySelectorAll(".row")].map(el => ({el, t: parseFloat(el.dataset.t)}));
+  markEmptyGroups();
+  tl.onscroll = () => requestAnimationFrame(onScroll);
+  tl.onclick = ev => { if (ev.target.matches(".pics img")) openLightbox(ev.target.src, ev.target.dataset.cap); };
+}
+
+function markEmptyGroups() {
+  for (const g of groupsEls) {
+    const visible = [...g.querySelectorAll(".row")].some(r => r.offsetParent !== null || getComputedStyle(r).display !== "none");
+    g.classList.toggle("empty", !visible && !g.classList.contains("start"));
+  }
+}
+
+// the time at the top of the timeline: the first visible row below the top edge
+function onScroll() {
+  if (!S) return;
+  const tl = $("#timeline"), top = tl.getBoundingClientRect().top + 40;
+  let best = null;
+  for (const r of rows) {
+    if (r.el.offsetParent === null) continue;
+    const b = r.el.getBoundingClientRect();
+    if (b.bottom > top) { best = r; break; }
+  }
+  if (!best) return;
+  const t = best.t;
+  const g = best.el.closest(".group");
+  const gi = groupsEls.indexOf(g);
+  if (gi !== curGroup) {
+    groupsEls[curGroup]?.classList.remove("current");
+    g?.classList.add("current");
+    curGroup = gi;
+  }
+  if (t !== curT || !$("#clock").dataset.set) { curT = t; showMoment(t); }
+}
+
+function jumpTo(t) {
+  if (!rows.length) return;
+  const visible = rows.filter(r => r.el.offsetParent !== null);
+  const target = visible.find(r => r.t >= t - 0.05) || visible[visible.length - 1];
+  if (!target) return;
+  const tl = $("#timeline");
+  tl.scrollTop += target.el.getBoundingClientRect().top - tl.getBoundingClientRect().top - 44;
+  onScroll();
+}
+
+// -- the side panel: the moment at time t -------------------------------------------------------
+
+let roomTimer = null;
+function showMoment(t) {
+  $("#clock").dataset.set = "1";
+  const wall = S.entries.find(e => e.t >= t && e.clock);
+  $("#clock").innerHTML = `${fmt(t)}${wall ? `<span>${esc(wall.clock)}</span>` : ""}`;
+  placeCursor(t);
+  history.replaceState(null, "", `${location.search}#t=${t}`);
+
+  // the room
+  const img = $("#room");
+  if (S.has_room) {
+    clearTimeout(roomTimer);
+    img.classList.add("loading");
+    roomTimer = setTimeout(() => {
+      const src = `/room.jpg?s=${encodeURIComponent(S.name)}&t=${t.toFixed(1)}&w=800`;
+      const pre = new Image();
+      pre.onload = () => { img.src = src; img.classList.remove("loading"); img.dataset.cap = `the room at ${fmt(t)}`; };
+      pre.src = src;
+    }, 90);
+  } else {
+    img.hidden = true;
+    $("#roomnote").hidden = false;
+    $("#roomnote").textContent = "No video for this session (no video.mp4, recording or frames/).";
+  }
+
+  // timers running then (and ones that just ended)
+  const tms = S.timers.filter(tm => Math.min(tm.start_t, tm.set_t) <= t && t <= tm.end_t + 45)
+    .filter(tm => tm.set_t <= t + 0.05);
+  $("#timers").innerHTML = tms.length ? tms.map(tm => {
+    const done = t >= tm.end_t && tm.end !== "running";
+    const left = tm.due_t - t, frac = Math.min(1, Math.max(0, (t - tm.start_t) / Math.max(tm.due_t - tm.start_t, 1)));
+    const status = done ? `${tm.end} at ${fmt(tm.end_t)}` : left >= 0 ? `${fmt(left)} left` : `${fmt(-left)} over`;
+    return `<div class="tmr ${done ? "done" : ""}"><div class="top"><b>${esc(tm.label)}</b><span class="left">${status}</span></div>` +
+      `<div class="track"><div class="fill" style="width:${(100 * frac).toFixed(1)}%;${done ? "background:#5f646a" : ""}"></div></div>` +
+      (tm.reminder ? `<div class="rem">${esc(tm.reminder)}</div>` : "") + `</div>`;
+  }).join("") : `<div class="none">none running</div>`;
+
+  // the last line spoken by Claude
+  const said = S.entries.filter(e => e.kind === "say" && e.source !== "timer" && e.t <= t + 0.05).pop();
+  $("#lastsaid").className = said ? "" : "none";
+  $("#lastsaid").innerHTML = said ? `“${esc(said.text)}” <span class="none">at ${esc(said.at)}</span>` : "nothing yet";
+
+  // working memory as it was
+  let idx = -1;
+  S.states.forEach((s, i) => { if (s.t <= t + 0.05) idx = i; });
+  const st = S.states[idx];
+  if (!st) { $("#memmeta").textContent = ""; $("#memory").innerHTML = `<div class="none">not written yet</div>`; return; }
+  const prev = new Set(idx > 0 ? S.states[idx - 1].text.split("\n") : []);
+  $("#memmeta").textContent = `v${st.version} · written at ${st.at}${st.reason ? " · " + st.reason : ""}`;
+  $("#memory").innerHTML = st.text.split("\n").map(line => {
+    if (!line.trim()) return "";
+    if (line.startsWith("#")) return `<h4>${esc(line.replace(/^#+\s*/, ""))}</h4>`;
+    const c = [/^\s*(✓|- \[x\])/.test(line) ? "done" : /^\s*→/.test(line) ? "now" : "", idx > 0 && !prev.has(line) ? "changed" : ""].join(" ");
+    return `<p class="${c}">${esc(line)}</p>`;
+  }).join("");
+}
+
+// -- lightbox and keys ----------------------------------------------------------------------
+
+function openLightbox(src, cap) {
+  $("#lightbox img").src = src;
+  $("#lightbox div").textContent = cap || "";
+  $("#lightbox").classList.add("open");
+}
+$("#lightbox").onclick = () => $("#lightbox").classList.remove("open");
+$("#room").onclick = e => openLightbox(e.target.src.replace(/w=\d+/, "w=1600"), e.target.dataset.cap);
+
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea")) return;
+  if (e.key === "Escape") return $("#lightbox").classList.remove("open");
+  if (e.key !== "j" && e.key !== "k") return;
+  const vis = groupsEls.filter(g => !g.classList.contains("empty"));
+  const i = vis.indexOf(groupsEls[curGroup]);
+  const next = vis[Math.max(0, Math.min(vis.length - 1, i + (e.key === "j" ? 1 : -1)))];
+  if (next) {
+    const tl = $("#timeline");
+    tl.scrollTop += next.getBoundingClientRect().top - tl.getBoundingClientRect().top - 8;
+  }
+});
+window.addEventListener("resize", () => placeCursor(curT));
+
+init();
+</script>
+</body>
+</html>

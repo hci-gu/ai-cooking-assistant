@@ -19,10 +19,26 @@
   .tag { color: var(--dim); }
   .tag b { color: var(--text); font-weight: 500; }
   #state.off { color: #ff8a7a; }
-  #timers { margin-left: auto; display: flex; gap: 8px; }
-  .timer { font: 600 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 10px;
-           border-radius: 999px; background: #2a2f36; color: var(--text); }
-  .timer.soon { background: #5a3d12; color: var(--accent); }
+  #mic { margin-left: auto; }
+  #timerboard { display: flex; flex-wrap: wrap; gap: 10px; width: 100%; justify-content: center; }
+  #timerboard:empty { display: none; }
+  .tcard { min-width: 170px; max-width: 260px; padding: 10px 14px 12px; border-radius: 10px;
+           background: var(--panel); border: 1px solid var(--line); }
+  .tcard .tlabel { font-size: 12px; color: var(--dim); text-transform: uppercase;
+                   letter-spacing: .06em; }
+  .tcard .tleft { font: 600 34px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace;
+                  font-variant-numeric: tabular-nums; }
+  .tcard .tbar { height: 5px; border-radius: 3px; background: #2a2f36; margin-top: 6px;
+                 overflow: hidden; }
+  .tcard .tbar i { display: block; height: 100%; background: #ff9f6b; }
+  .tcard .tfor { font-size: 11.5px; color: var(--dim); margin-top: 6px; line-height: 1.35; }
+  .tcard.soon { border-color: #8a5a14; }
+  .tcard.soon .tleft { color: var(--accent); }
+  .tcard.due { border-color: #ff8a7a; animation: ring .8s ease-in-out infinite alternate; }
+  .tcard.due .tleft { color: #ff8a7a; }
+  @keyframes ring { from { background: var(--panel); } to { background: #4a1f1a; } }
+  .legend { display: flex; gap: 18px; justify-content: center; flex-wrap: wrap; }
+  .legend .unset { color: #ff8a7a; }
   .item.timer .kind, .item.set_timer .kind { color: #ff9f6b; }
   .item.heard .kind { color: #ffd27a; }
   .item.heard .text { color: #ffd27a; font-weight: 600; }
@@ -39,11 +55,14 @@
                 max-height: 38vh; overflow: auto; }
   main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: calc(100vh - 53px); }
   #feed { display: flex; flex-direction: column; align-items: center; justify-content: center;
-          padding: 16px; min-height: 0; }
+          gap: 12px; padding: 16px; min-height: 0; }
+  #feed .frame { flex: 1 1 auto; min-height: 0; width: 100%; display: flex;
+                 justify-content: center; align-items: center; }
   #feed img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px;
               background: #000; }
-  #feed p { color: var(--dim); margin: 8px 0 0; font-size: 12px; }
-  #feed p span { color: var(--accent); }
+  #feed p { color: var(--dim); margin: 0; font-size: 12px; }
+  #feed p .work { color: rgb(255, 200, 80); }
+  #feed p .stove { color: rgb(255, 90, 60); }
   aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto;
           padding: 12px 14px; }
   aside h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em;
@@ -68,13 +87,16 @@
   <span id="clock">–:––</span>
   <span class="tag" id="mode"></span>
   <span class="tag" id="state"></span>
-  <span id="timers"></span>
   <span id="mic">mic off</span>
 </header>
 <main>
   <section id="feed">
-    <img id="stream" src="/stream.mjpg" alt="camera feed">
-    <p><span>▭</span> work area: what Claude sees by default (get_frame without full=True)</p>
+    <div id="timerboard"></div>
+    <div class="frame"><img id="stream" src="/stream.mjpg" alt="camera feed"></div>
+    <p class="legend">
+      <span><span class="work">▭</span> work area: what Claude sees by default (get_frame without full=True)</span>
+      <span id="stovelegend"><span class="stove">▭</span> stove area: watched for changes</span>
+    </p>
   </section>
   <aside>
     <section id="memory"><h2>Claude's working memory</h2><pre id="statemd">–</pre></section>
@@ -95,7 +117,37 @@
   let after = 0, stateVersion = -1;
   const QUIET = new Set(["check-in", "get_state", "get_notes", "session_status"]);
   const LABELS = { note: "📝 note", say: "🔊 said", heard: "🗣 cook said", timer: "⏰ timer",
-    set_timer: "⏲ set timer", state: "🧠 memory", wake: "⚡ woke", "check-in": "· check-in" };
+    set_timer: "⏲ set timer", cancel_timer: "✕ cancelled timer", state: "🧠 memory",
+    wake: "⚡ woke", "check-in": "· check-in", stove: "🔥 hob changed", set_stove: "▭ stove area" };
+
+  // Timers: the server sends due times on the session clock once a second; between polls we
+  // run the session clock forward ourselves (at the replay speed) so the countdown ticks.
+  let clock = { now_s: 0, at: performance.now(), rate: 1 }, timers = [];
+  const sessionNow = () => clock.now_s + (performance.now() - clock.at) / 1000 * clock.rate;
+  function renderTimers() {
+    const now = sessionNow();
+    const board = $("timerboard");
+    const ids = new Set(timers.map((t) => "t" + t.id));
+    for (const el of [...board.children]) if (!ids.has(el.id)) el.remove();
+    for (const t of timers) {
+      let card = document.getElementById("t" + t.id);
+      if (!card) {
+        card = document.createElement("div");
+        card.id = "t" + t.id;
+        card.innerHTML = `<div class="tlabel"></div><div class="tleft"></div>` +
+          `<div class="tbar"><i></i></div><div class="tfor"></div>`;
+        board.append(card);
+      }
+      const left = Math.max(0, t.due_t - now);
+      card.className = "tcard" + (left <= 0 ? " due" : left <= 30 ? " soon" : "");
+      card.querySelector(".tlabel").textContent = "⏲ " + t.label;
+      card.querySelector(".tleft").textContent = left <= 0 ? "now!" : fmt(Math.ceil(left));
+      const done = Math.min(1, Math.max(0, (now - t.started_t) / t.duration_s));
+      card.querySelector(".tbar i").style.width = (done * 100).toFixed(1) + "%";
+      card.querySelector(".tfor").textContent = t.reminder || "";
+    }
+  }
+  setInterval(renderTimers, 200);
   const MIC = { idle: "🎙 say “Hey Claude”", active: "🎙 listening…",
     followup: "🎙 waiting for your answer", loading: "🎙 loading…", error: "🎙 mic error" };
   function render(item) {
@@ -129,9 +181,13 @@
         $("state").textContent = status.connected ? "" : "· camera disconnected";
       }
       $("state").className = "tag" + (status.ended || status.connected === false ? " off" : "");
-      $("timers").innerHTML = (status.timers || []).map((t) =>
-        `<span class="timer${t.remaining_s <= 30 ? " soon" : ""}">⏲ ${esc(t.label)} ${fmt(t.remaining_s)}</span>`
-      ).join("");
+      const rate = status.mode === "replay" ? (status.ended ? 0 : status.speed) : 1;
+      clock = { now_s: status.now_s, at: performance.now(), rate };
+      timers = status.timers || [];
+      renderTimers();
+      $("stovelegend").innerHTML = status.stove_area
+        ? `<span class="stove">▭</span> stove area: watched for changes (${status.stove_area.map((v) => v.toFixed(2)).join(", ")})`
+        : `<span class="unset">▭ stove area not set yet: Claude marks it first (set_stove_area)</span>`;
       for (const item of items) { render(item); after = item.id; }
       const l = status.listening;
       $("mic").textContent = l ? MIC[l.state] || l.state : "mic off";

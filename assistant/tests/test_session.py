@@ -122,3 +122,39 @@ def test_http_tell_wait_and_activity(clip, tmp_path):
         assert [i["kind"] for i in items] == ["heard", "wake"]
         assert "## Dish" in client.get("/state").text
     tl.stop()
+
+
+def test_stove_area_persists_and_is_drawn(clip, tmp_path):
+    tl = ReplayTimeline(clip)
+    tl.start()
+    s = Session(tl, tmp_path, crop=(0.0, 0.0, 0.5, 1.0))
+    assert s.stove is None and s.stove_watcher is None
+    s.set_stove((0.5, 0.1, 0.9, 0.6))
+    again = Session(tl, tmp_path, crop=None)  # e.g. server restarted
+    assert again.stove == (0.5, 0.1, 0.9, 0.6) and again.stove_watcher is not None
+    f = tl.frame_at(tl.now())
+    assert s.areas_view(f, max_side=64, grid=True).shape[:2] == (48, 64)
+    assert s.stove_view(f).size > 0
+    tl.stop()
+
+
+def test_http_wait_reports_stove_events_and_area(clip, tmp_path):
+    from starlette.testclient import TestClient
+
+    from cooking_assistant.session.server import build_server
+    from cooking_assistant.session.stove import StoveChange
+
+    tl = ReplayTimeline(clip)
+    tl.start()
+    s = Session(tl, tmp_path, crop=None)
+    with TestClient(build_server(s).streamable_http_app()) as client:
+        assert client.get("/status").json()["stove_area"] is None
+        s.set_stove((0.5, 0.1, 0.9, 0.6))
+        s._stove_changed(StoveChange(t=0.5, since_t=0.0, change=0.31), tl.frame_at(0.5))
+        waited = client.get("/events/wait", params={"timeout": "5"}).json()
+        (event,) = waited["events"]
+        assert event["kind"] == "stove" and event["since"] == "0:00"
+        assert waited["stove_area"] == [0.5, 0.1, 0.9, 0.6]
+        kinds = [i["kind"] for i in client.get("/activity").json()["items"]]
+        assert kinds == ["stove", "wake"]
+    tl.stop()

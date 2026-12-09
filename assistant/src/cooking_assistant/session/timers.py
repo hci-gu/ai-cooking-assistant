@@ -80,6 +80,20 @@ class EventQueue:
             self._pending.append(event)
         return event
 
+    def push_merged(self, kind: str, keep: tuple[str, ...] = (), **data) -> dict:
+        """Like push, but merges into an undelivered event of the same kind: its fields
+        become `data` except those named in `keep`, and `count` goes up. So changes that
+        pile up while Claude is busy wake it once."""
+        with self._lock:
+            old = next((e for e in self._pending if e["kind"] == kind), None)
+            if old is None:
+                event = {"id": next(self._ids), "kind": kind, "count": 1, **data}
+                self._pending.append(event)
+                return event
+            old.update({k: v for k, v in data.items() if k not in keep})
+            old["count"] += 1
+            return old
+
     def take(self) -> list[dict]:
         with self._lock:
             events, self._pending = self._pending, []
@@ -97,16 +111,24 @@ class TimerBoard:
         self._ids = itertools.count(1)
         self._lock = threading.Lock()
 
-    def set(self, label: str, duration_s: float, reminder: str = "") -> tuple[Timer, Timer | None]:
+    def set(
+        self,
+        label: str,
+        duration_s: float,
+        reminder: str = "",
+        started_t: float | None = None,
+    ) -> tuple[Timer, Timer | None]:
         """Start a timer. An active timer with the same label is replaced (returned second),
-        so re-setting "pasta" extends or shortens it."""
+        so re-setting "pasta" extends or shortens it. `started_t` (session time, not in the
+        future) backdates it: food that went in before we noticed counts from then."""
         now = self.clock()
+        start = now if started_t is None else min(started_t, now)
         label = label.strip() or "timer"
         with self._lock:
             replaced = self._find_active(label)
             if replaced:
                 replaced.cancelled = True
-            timer = Timer(next(self._ids), label, duration_s, now, now + duration_s, reminder)
+            timer = Timer(next(self._ids), label, duration_s, start, start + duration_s, reminder)
             self.timers.append(timer)
         return timer, replaced
 
